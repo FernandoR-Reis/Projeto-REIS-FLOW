@@ -109,18 +109,6 @@ function isLocalSessionlessMode(hasSupabaseSession) {
     && !hasSupabaseSession;
 }
 
-function isProductionRuntime() {
-  return typeof isLocalHost === 'function' ? !isLocalHost() : true;
-}
-
-function blockLocalOnlyBehavior(message = 'Este recurso é apenas para ambiente local.') {
-  if (isProductionRuntime()) {
-    showToast(message, 'warning');
-    return true;
-  }
-  return false;
-}
-
 function buildClienteUiRecord({ id, nome, tipo, doc, tel, email, status }, index = 0) {
   const cores = [
     'linear-gradient(135deg,#1B4F6B,#2176A3)',
@@ -362,8 +350,6 @@ function gerarReferenciaFinanceira(prefixo) {
 }
 
 function inferirStatusFinanceiro(vencimentoIso, tipo) {
-  const tipoNorm = String(tipo || '').toLowerCase();
-  const statusQuitado = tipoNorm === 'receber' ? 'recebido' : 'pago';
   const statusAberto = 'pendente';
   if (!vencimentoIso) return statusAberto;
 
@@ -381,7 +367,7 @@ function inferirStatusFinanceiro(vencimentoIso, tipo) {
 async function salvarLancamentoFinanceiro() {
   const tipo = String(document.getElementById('fin-tipo')?.value || 'receber').toLowerCase();
   const editRef = String(document.getElementById('fin-edit-ref')?.value || '').trim();
-  if (!requireModulePermission('financeiro', editRef ? 'edit' : 'create', editRef ? 'editar lancamentos financeiros' : 'criar lancamentos financeiros')) return;
+  if (!requireModulePermission('financeiro', editRef ? 'edit' : 'create', editRef ? 'editar lançamentos financeiros' : 'criar lançamentos financeiros')) return;
   const currentStatus = String(document.getElementById('fin-status-current')?.value || '').trim().toLowerCase();
   const descricao = String(document.getElementById('fin-descricao')?.value || '').trim();
   const valorRaw = String(document.getElementById('fin-valor')?.value || '').trim();
@@ -393,15 +379,15 @@ async function salvarLancamentoFinanceiro() {
   const valor = parseMoeda(valorRaw);
 
   if (!descricao) {
-    showToast('Informe a descrição do lançamento.', 'warning');
+    showFieldError('fin-descricao', 'Informe a descrição do lançamento.');
     return;
   }
   if (!valor || valor <= 0) {
-    showToast('Informe um valor válido.', 'warning');
+    showFieldError('fin-valor', 'Informe um valor válido.');
     return;
   }
   if (!vencimento) {
-    showToast('Informe o vencimento do lançamento.', 'warning');
+    showFieldError('fin-vencimento', 'Informe o vencimento do lançamento.');
     return;
   }
 
@@ -409,7 +395,7 @@ async function salvarLancamentoFinanceiro() {
     if (tipo === 'receber') {
       const clienteId = await resolverClienteId(clienteRaw, 'fin-cliente-id');
       if (!clienteId) {
-        showToast('Selecione um cliente válido para o lançamento a receber.', 'warning');
+        showFieldError('fin-cliente-id', 'Selecione um cliente válido para o lançamento a receber.');
         return;
       }
 
@@ -471,7 +457,7 @@ async function salvarLancamentoFinanceiro() {
       }
     } else {
       if (!fornecedor) {
-        showToast('Informe o fornecedor para o lançamento a pagar.', 'warning');
+        showFieldError('fin-fornecedor', 'Informe o fornecedor para o lançamento a pagar.');
         return;
       }
 
@@ -538,7 +524,7 @@ async function salvarLancamentoFinanceiro() {
     showToast(editRef ? 'Lançamento financeiro atualizado com sucesso!' : 'Lançamento financeiro criado com sucesso!', 'success');
   } catch (error) {
     console.error(error);
-    showToast(`Erro ao salvar lançamento: ${error.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao salvar lançamento: ${friendlyErrorMessage(error, 'falha desconhecida')}`, 'error');
   }
 }
 
@@ -899,32 +885,6 @@ function adicionarClienteNoMapa(mapa, registro) {
   });
 }
 
-function obterNomeClienteSelecionado(selectId) {
-  const select = document.getElementById(selectId);
-  if (!select) return 'Cliente não informado';
-  const opt = select.selectedOptions?.[0];
-  return String(opt?.textContent || 'Cliente não informado').trim() || 'Cliente não informado';
-}
-
-function salvarObraEmModoDemoLocal({ codigo, nome, clienteNome, responsavel, localizacao, prazo, valor }) {
-  const prazoFmt = prazo
-    ? new Date(`${prazo}T00:00:00`).toLocaleDateString('pt-BR')
-    : '—';
-
-  const valorFmt = `R$ ${Number(valor || 0).toLocaleString('pt-BR')}`;
-
-  obras.unshift({
-    code: codigo,
-    name: nome,
-    client: clienteNome,
-    resp: responsavel || '—',
-    prazo: prazoFmt,
-    valor: valorFmt,
-    status: 'orcamento',
-    location: localizacao || '—'
-  });
-}
-
 function parseCurrencyTextToNumber(text) {
   if (!text) return 0;
   const normalized = String(text).replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '');
@@ -984,7 +944,7 @@ async function carregarOrcamentosNoSelect(selectId) {
   lista.forEach((o) => {
     const value = o.id || `local-orc:${encodeURIComponent(o.code)}`;
     const valorFmt = Number(o.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    sel.innerHTML += `<option value="${value}" data-code="${o.code}" data-client="${o.client}" data-client-id="${o.clientId || ''}" data-valor="${o.value || 0}" data-desc="${o.desc || ''}">${o.code} — ${o.client || 'Cliente não informado'} — ${valorFmt}</option>`;
+    sel.innerHTML += `<option value="${value}" data-code="${escapeHtml(o.code)}" data-client="${escapeHtml(o.client)}" data-client-id="${escapeHtml(o.clientId || '')}" data-valor="${escapeHtml(o.value || 0)}" data-desc="${escapeHtml(o.desc || '')}">${escapeHtml(o.code)} — ${escapeHtml(o.client || 'Cliente não informado')} — ${valorFmt}</option>`;
   });
 }
 
@@ -1024,7 +984,7 @@ async function obterClientesParaSelect() {
   )) {
     const { data, error } = await db.rpc('app_client_options');
     if (error) throw error;
-    if (!Array.isArray(data)) throw new Error('O servidor retornou uma lista de clientes invalida.');
+    if (!Array.isArray(data)) throw new Error('O servidor retornou uma lista de clientes inválida.');
     data.forEach((client) => adicionarClienteNoMapa(mapa, client));
     const relatedModuleOptions = Array.from(mapa.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     window._orcamentoClienteOptionsCache = relatedModuleOptions;
@@ -1061,7 +1021,7 @@ async function carregarClientesNoSelect(selectId) {
   sel.innerHTML = '<option value="">Selecione um cliente</option>';
   lista.forEach((c) => {
     const value = c.id || `local:${encodeURIComponent(c.doc || c.nome)}`;
-    sel.innerHTML += `<option value="${value}">${c.nome}</option>`;
+    sel.innerHTML += `<option value="${escapeHtml(value)}">${escapeHtml(c.nome)}</option>`;
   });
 
   if (selectId === 'orc-cliente-id' && typeof renderOrcamentoClienteResults === 'function') {
@@ -1150,12 +1110,12 @@ function renderOrcamentoClienteResults(query = '') {
     const initials = String(item.nome || 'CL').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'CL';
     const selectedState = selectedClass ? '<span class="inline-client-result-state">Cliente selecionado <i class="ti ti-circle-check"></i></span>' : '<i class="ti ti-arrow-up-right" aria-hidden="true"></i>';
     return `
-      <button class="inline-client-result${selectedClass}" type="button" onclick="selectOrcamentoCliente('${String(value).replace(/'/g, "&#39;")}', '${String(item.nome || '').replace(/'/g, "&#39;")}')">
+      <button class="inline-client-result${selectedClass}" type="button" onclick="selectOrcamentoCliente(${escapeHtml(JSON.stringify(String(value)))}, ${escapeHtml(JSON.stringify(String(item.nome || '')))})">
         <span class="inline-client-result-info">
           <span class="inline-client-result-avatar"><i class="ti ti-user"></i></span>
           <span class="inline-client-result-main">
-            <span class="inline-client-result-name">${item.nome}</span>
-            <span class="inline-client-result-meta">${item.doc || item.telefone || 'Cliente sem documento informado'}</span>
+            <span class="inline-client-result-name">${escapeHtml(item.nome)}</span>
+            <span class="inline-client-result-meta">${escapeHtml(item.doc || item.telefone || 'Cliente sem documento informado')}</span>
           </span>
         </span>
         ${selectedState}
@@ -1266,17 +1226,17 @@ async function salvarClienteRapidoOrcamento() {
   const observacoes = document.getElementById('orc-cli-observacoes')?.value?.trim() || '';
 
   if (!nome) {
-    showToast('Informe o nome do cliente.', 'warning');
+    showFieldError('orc-cli-nome', 'Informe o nome do cliente.');
     return;
   }
   if (!tel) {
-    showToast('Informe o telefone do cliente.', 'warning');
+    showFieldError('orc-cli-tel', 'Informe o telefone do cliente.');
     return;
   }
 
   const telDigits = somenteDigitos(tel);
   if (telDigits.length < 10 || telDigits.length > 11) {
-    showToast('Telefone inválido. Use DDD + número.', 'warning');
+    showFieldError('orc-cli-tel', 'Telefone inválido. Use DDD + número.');
     return;
   }
 
@@ -1287,7 +1247,7 @@ async function salvarClienteRapidoOrcamento() {
       tipoDocumento = docDigits.length === 11 ? 'CPF' : docDigits.length === 14 ? 'CNPJ' : '';
     }
     if (!tipoDocumento || (tipoDocumento === 'CPF' && docDigits.length !== 11) || (tipoDocumento === 'CNPJ' && docDigits.length !== 14)) {
-      showToast('Documento inválido. Use um CPF com 11 dígitos ou CNPJ com 14 dígitos.', 'warning');
+      showFieldError('orc-cli-doc', 'Documento inválido. Use um CPF com 11 dígitos ou CNPJ com 14 dígitos.');
       return;
     }
   }
@@ -1295,7 +1255,7 @@ async function salvarClienteRapidoOrcamento() {
   if (email) {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
-      showToast('E-mail inválido. Verifique o formato informado.', 'warning');
+      showFieldError('orc-cli-email', 'E-mail inválido. Verifique o formato informado.');
       return;
     }
   }
@@ -1345,7 +1305,7 @@ async function salvarClienteRapidoOrcamento() {
     if (error.code === '23505') {
       showToast('Já existe um cliente com esse documento.', 'warning');
     } else {
-      showToast(`Erro ao salvar cliente: ${error.message}`, 'error');
+      showToast(`Erro ao salvar cliente: ${friendlyErrorMessage(error)}`, 'error');
     }
     return;
   }
@@ -1567,8 +1527,8 @@ async function salvarObra() {
   const valorRaw      = document.getElementById('obra-valor').value;
   const valor         = parseMoeda(valorRaw);
 
-  if (!nome) { showToast('Informe o título da obra', 'warning'); return; }
-  if (!obraEditId && !orcamentoRaw) { showToast('Selecione um orçamento para criar a obra', 'warning'); return; }
+  if (!nome) { showFieldError('obra-nome', 'Informe o título da obra'); return; }
+  if (!obraEditId && !orcamentoRaw) { showFieldError('obra-orcamento-id', 'Selecione um orçamento para criar a obra'); return; }
 
   const clienteRaw = orcamentoOpt?.getAttribute('data-client-id') || '';
   const clienteNome = orcamentoOpt?.getAttribute('data-client') || 'Cliente não informado';
@@ -1611,7 +1571,7 @@ async function salvarObra() {
 
   if (error) {
     console.error(error);
-    showToast('Erro ao salvar obra: ' + error.message, 'error');
+    showToast('Erro ao salvar obra: ' + friendlyErrorMessage(error), 'error');
     return;
   }
 
@@ -1721,7 +1681,7 @@ async function salvarOrcamento() {
   const deslocamento = Number(document.getElementById('modal-desloc').value || 0);
   const valor = calculation.total;
 
-  if (!descricao) { showToast('Informe a descrição do serviço', 'warning'); return; }
+  if (!descricao) { showFieldError('orc-descricao', 'Informe a descrição do serviço'); return; }
 
   const linhas = [];
   document.querySelectorAll('#orc-modal-lines .budget-line').forEach(line => {
@@ -1827,7 +1787,7 @@ async function salvarOrcamento() {
 
   if (orcError) {
     console.error(orcError);
-    showToast('Erro ao salvar orçamento: ' + orcError.message, 'error');
+    showToast('Erro ao salvar orçamento: ' + friendlyErrorMessage(orcError), 'error');
     return;
   }
 
@@ -1872,30 +1832,30 @@ async function salvarCliente() {
   const isEditMode = !!editId || !!editDoc;
   if (!requireModulePermission('clientes', isEditMode ? 'edit' : 'create', isEditMode ? 'editar clientes' : 'criar clientes')) return;
 
-  if (!nome) { showToast('Informe o nome do cliente', 'warning'); return; }
-  if (!doc)  { showToast('Informe o CPF ou CNPJ', 'warning'); return; }
-  if (!tel)  { showToast('Informe o telefone do cliente', 'warning'); return; }
-  if (!email) { showToast('Informe o e-mail do cliente', 'warning'); return; }
+  if (!nome) { showFieldError('cli-nome', 'Informe o nome do cliente'); return; }
+  if (!doc)  { showFieldError('cli-doc', 'Informe o CPF ou CNPJ'); return; }
+  if (!tel)  { showFieldError('cli-tel', 'Informe o telefone do cliente'); return; }
+  if (!email) { showFieldError('cli-email', 'Informe o e-mail do cliente'); return; }
 
   const docDigits = String(doc).replace(/\D/g, '');
   if (tipo === 'CPF' && docDigits.length !== 11) {
-    showToast('CPF inválido. Informe os 11 dígitos.', 'warning');
+    showFieldError('cli-doc', 'CPF inválido. Informe os 11 dígitos.');
     return;
   }
   if (tipo === 'CNPJ' && docDigits.length !== 14) {
-    showToast('CNPJ inválido. Informe os 14 dígitos.', 'warning');
+    showFieldError('cli-doc', 'CNPJ inválido. Informe os 14 dígitos.');
     return;
   }
 
   const telDigits = String(tel).replace(/\D/g, '');
   if (telDigits.length < 10 || telDigits.length > 11) {
-    showToast('Telefone inválido. Use DDD + número (10 ou 11 dígitos).', 'warning');
+    showFieldError('cli-tel', 'Telefone inválido. Use DDD + número (10 ou 11 dígitos).');
     return;
   }
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(email)) {
-    showToast('E-mail inválido. Verifique o formato informado.', 'warning');
+    showFieldError('cli-email', 'E-mail inválido. Verifique o formato informado.');
     return;
   }
 
@@ -1976,7 +1936,7 @@ async function salvarCliente() {
     if (error.code === '23505') {
       showToast('Já existe um cliente com este CPF/CNPJ', 'warning');
     } else {
-      showToast('Erro ao salvar cliente: ' + error.message, 'error');
+      showToast('Erro ao salvar cliente: ' + friendlyErrorMessage(error), 'error');
     }
     return;
   }
@@ -2083,7 +2043,7 @@ async function toggleClienteStatus(source = 'edit') {
   }
 
   if (error) {
-    showToast('Erro ao alterar status do cliente: ' + error.message, 'error');
+    showToast('Erro ao alterar status do cliente: ' + friendlyErrorMessage(error), 'error');
     return;
   }
 
@@ -2148,7 +2108,7 @@ async function toggleOrcamentoStatus() {
   }
 
   if (error) {
-    showToast('Erro ao alterar status do orçamento: ' + error.message, 'error');
+    showToast('Erro ao alterar status do orçamento: ' + friendlyErrorMessage(error), 'error');
     return;
   }
 
@@ -2171,3 +2131,45 @@ async function toggleOrcamentoStatus() {
   await loadAllData();
   populateOrc();
 }
+
+// Evita envio duplicado: enquanto uma ação de salvar estiver em andamento,
+// novos cliques são ignorados e o botão que a disparou fica desabilitado.
+(function guardSaveActions() {
+  const actionNames = [
+    'salvarObra', 'salvarOrcamento', 'salvarCliente', 'salvarClienteRapidoOrcamento',
+    'salvarLancamentoFinanceiro', 'alternarStatusLancamentoFinanceiro', 'salvarFornecedor',
+    'salvarMembroEquipe', 'salvarEdicaoItemEstoque', 'cadastrarItensEstoqueLote',
+    'registrarEntradaEstoque', 'excluirItemEstoqueEditando', 'saveCompanyProfile',
+    'enviarOrcamento', 'gerarPdfOrcamento'
+  ];
+
+  actionNames.forEach((name) => {
+    const original = window[name];
+    if (typeof original !== 'function' || original._busyGuarded) return;
+    let running = false;
+
+    const guarded = async function guardedSaveAction(...args) {
+      if (running) return undefined;
+      const trigger = window.event?.target?.closest?.('button') || null;
+      const wasDisabled = Boolean(trigger?.disabled);
+      running = true;
+      if (trigger) {
+        trigger.disabled = true;
+        trigger.classList.add('is-busy');
+        trigger.setAttribute('aria-busy', 'true');
+      }
+      try {
+        return await original.apply(this, args);
+      } finally {
+        running = false;
+        if (trigger) {
+          trigger.disabled = wasDisabled;
+          trigger.classList.remove('is-busy');
+          trigger.removeAttribute('aria-busy');
+        }
+      }
+    };
+    guarded._busyGuarded = true;
+    window[name] = guarded;
+  });
+})();

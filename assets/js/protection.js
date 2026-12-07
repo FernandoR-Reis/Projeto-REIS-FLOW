@@ -18,8 +18,14 @@
     notify(message);
   }
 
-  // Impede menu de contexto para dificultar copia rapida.
+  function isEditableTarget(target) {
+    return Boolean(target?.closest?.('input, textarea, select, [contenteditable="true"]'));
+  }
+
+  // Impede menu de contexto para dificultar copia rapida, exceto em campos
+  // editaveis (colar, corretor ortografico).
   document.addEventListener('contextmenu', (event) => {
+    if (isEditableTarget(event.target)) return;
     blockEvent(event, 'Clique direito desabilitado nesta interface');
   });
 
@@ -38,7 +44,8 @@
       return;
     }
 
-    if (ctrlOrMeta && ['u', 's', 'p'].includes(key)) {
+    // Ctrl+P (imprimir) permanece liberado para impressao de orcamentos e relatorios.
+    if (ctrlOrMeta && ['u', 's'].includes(key)) {
       blockEvent(event, 'Atalho bloqueado neste ambiente');
       return;
     }

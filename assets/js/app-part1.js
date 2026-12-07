@@ -114,9 +114,9 @@ function hasModulePermission(moduleName, action = 'view') {
   return window._currentPermissions?.permissions?.[moduleName]?.[action] === true;
 }
 
-function requireModulePermission(moduleName, action, label = 'esta operacao') {
+function requireModulePermission(moduleName, action, label = 'esta operação') {
   if (hasModulePermission(moduleName, action)) return true;
-  showToast(`Voce nao tem permissao para ${label}.`, 'warning');
+  showToast(`Você não tem permissão para ${label}.`, 'warning');
   return false;
 }
 
@@ -130,7 +130,7 @@ async function refreshCurrentUserPermissions() {
   const { data, error } = await db.rpc('app_my_permissions');
   if (error) throw error;
   if (!data?.user_id || !data?.empresa_id || !data?.permissions || typeof data.permissions !== 'object') {
-    throw new Error('O servidor nao retornou um conjunto valido de permissoes.');
+    throw new Error('O servidor não retornou um conjunto válido de permissões.');
   }
 
   window._currentPermissions = data;
@@ -542,17 +542,6 @@ function getObraHistory(code) {
   return [];
 }
 
-function setObraHistory(code, historyEvents) {
-  const key = String(code || '').trim();
-  if (!key) return;
-
-  const store = readObraHistoryStore();
-  const normalized = normalizeHistoryList(historyEvents);
-  store[key] = normalized;
-  saveObraHistoryStore(store);
-  persistObraHistorySnapshotToDb(key, normalized);
-}
-
 function addObraHistoryEvent(code, event) {
   const key = String(code || '').trim();
   if (!key) return;
@@ -604,6 +593,15 @@ function formatHistoryDescription(event) {
   const actor = String(event?.actorName || event?.metadata?.actor_name || '').trim();
   if (!actor) return base;
   return `${base} · por ${actor}`;
+}
+
+// Linha de tabela vazia: distingue "nada cadastrado ainda" (convida a cadastrar)
+// de "filtro sem resultado" (oferece limpar filtros).
+function emptyStateRow(colspan, { hasData, emptyText, createLabel, createAction, filteredText = 'Nenhum resultado com os filtros atuais.', clearAction } = {}) {
+  const action = hasData
+    ? (clearAction ? `<button class="btn btn-ghost btn-sm" type="button" onclick="${clearAction}"><i class="ti ti-filter-off"></i>Limpar filtros</button>` : '')
+    : (createAction ? `<button class="btn btn-primary btn-sm" type="button" onclick="${createAction}"><i class="ti ti-plus"></i>${escapeHtml(createLabel)}</button>` : '');
+  return `<tr><td colspan="${colspan}"><div class="empty-state-inline"><span class="muted">${escapeHtml(hasData ? filteredText : emptyText)}</span>${action}</div></td></tr>`;
 }
 
 function escapeHtml(value) {
@@ -700,7 +698,7 @@ function renderObraHistoryTimeline(code) {
     return `<div class="timeline-item">
       <div class="tl-dot" style="background:${visual.bg};color:${visual.color}"><i class="ti ${visual.icon}" style="font-size:12px"></i></div>
       <div class="tl-line"></div>
-      <div class="tl-content"><div class="tl-title">${event.title}</div><div class="tl-desc">${formatHistoryDescription(event)}</div><div class="tl-date">${formatHistoryDate(event.dateIso)}</div></div>
+      <div class="tl-content"><div class="tl-title">${escapeHtml(event.title)}</div><div class="tl-desc">${escapeHtml(formatHistoryDescription(event))}</div><div class="tl-date">${formatHistoryDate(event.dateIso)}</div></div>
     </div>`;
   }).join('');
 
@@ -778,7 +776,7 @@ function renderObraHistoryModalContent(obraCode) {
       return `<div class="timeline-item">
         <div class="tl-dot" style="background:${visual.bg};color:${visual.color}"><i class="ti ${visual.icon}" style="font-size:12px"></i></div>
         <div class="tl-line"></div>
-        <div class="tl-content"><div class="tl-title">${event.title}</div><div class="tl-desc">${formatHistoryDescription(event)}</div>${metadataDetails}<div class="tl-date">${formatHistoryDate(event.dateIso)}</div></div>
+        <div class="tl-content"><div class="tl-title">${escapeHtml(event.title)}</div><div class="tl-desc">${escapeHtml(formatHistoryDescription(event))}</div>${metadataDetails}<div class="tl-date">${formatHistoryDate(event.dateIso)}</div></div>
       </div>`;
     }).join('');
   }
@@ -1309,6 +1307,10 @@ function navigate(view, element) {
       }
     });
   }
+  document.querySelectorAll('.nav-item').forEach((item) => {
+    if (item.classList.contains('active')) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  });
 
   const labels = {
     dashboard:'Dashboard',
@@ -1394,7 +1396,7 @@ function renderObraFinancialDetails(obra) {
   items.forEach((item, index) => {
     tbody.innerHTML += `<tr>
       <td class="mono">#${index + 1}</td>
-      <td>${item.desc || 'Recebível'}</td>
+      <td>${escapeHtml(item.desc || 'Recebível')}</td>
       <td class="bold">${formatCurrencyBRL(parseCurrencyBRL(item.valor))}</td>
       <td class="muted">${item.venc || item.vencimento || '—'}</td>
       <td>${typeof renderFinanceStatus === 'function' ? renderFinanceStatus(item) : statusBadge(item.status)}</td>
@@ -1436,7 +1438,10 @@ function mapStatusFilterToKey(statusLabel) {
   const map = {
     'em andamento': 'andamento',
     'orcamento': 'orcamento',
+    'aprovada': 'aprovada',
+    'pausada': 'pausada',
     'atrasada': 'atrasada',
+    'concluida': 'concluida',
     'finalizada': 'concluida'
   };
   return map[normalized] || '';
@@ -1499,7 +1504,24 @@ function clearObrasFilters() {
   applyObrasFilters();
 }
 
+function syncObrasResponsavelFilterOptions() {
+  const select = document.getElementById('obras-filter-resp');
+  if (!select) return;
+  const allLabel = 'Todos os responsáveis';
+  const names = [...new Set((Array.isArray(obras) ? obras : [])
+    .map((obra) => String(obra?.resp || '').trim())
+    .filter((name) => name && name !== '—'))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const signature = names.join('|');
+  if (select.dataset.signature === signature) return;
+  const current = select.value;
+  select.dataset.signature = signature;
+  select.replaceChildren(new Option(allLabel, allLabel), ...names.map((name) => new Option(name, name)));
+  select.value = names.includes(current) ? current : allLabel;
+}
+
 function populateObras() {
+  syncObrasResponsavelFilterOptions();
   const obrasFiltradas = getFilteredObras();
   const tbody = document.getElementById('obras-tbody');
   const summary = document.getElementById('obras-summary');
@@ -1513,7 +1535,7 @@ function populateObras() {
   if (tbody) {
     tbody.innerHTML = '';
     if (obrasFiltradas.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" class="muted" style="text-align:center">Nenhuma obra encontrada com os filtros atuais.</td></tr>';
+      tbody.innerHTML = emptyStateRow(8, { hasData: obras.length > 0, emptyText: 'Nenhuma obra cadastrada ainda.', createLabel: 'Cadastrar primeira obra', createAction: "openModal('modal-nova-obra')", clearAction: 'clearObrasFilters()' });
     }
     const canEditObra = canAccessView('obras');
     obrasFiltradas.forEach((obra) => {
@@ -1522,9 +1544,9 @@ function populateObras() {
         : `<button class="btn btn-ghost btn-xs" disabled title="Sem permissão"><i class="ti ti-edit"></i></button>`;
       tbody.innerHTML += `<tr onclick="openObraDetail('${obra.code}')">
         <td class="mono">${obra.code}</td>
-        <td><div class="bold">${obra.name}</div></td>
-        <td class="muted">${obra.client}</td>
-        <td><div style="display:flex;align-items:center;gap:6px"><div class="avatar-sm avatar" style="font-size:9px">${obra.resp.split(' ').map((part) => part[0]).join('')}</div>${obra.resp}</div></td>
+        <td><div class="bold">${escapeHtml(obra.name)}</div></td>
+        <td class="muted">${escapeHtml(obra.client)}</td>
+        <td><div style="display:flex;align-items:center;gap:6px"><div class="avatar-sm avatar" style="font-size:9px">${escapeHtml(String(obra.resp || '').split(' ').map((part) => part[0]).join(''))}</div>${escapeHtml(obra.resp)}</div></td>
         <td class="muted">${obra.prazo}</td>
         <td><span style="font-weight:600;color:var(--petrol-light)">${obra.valor}</span></td>
         <td>${statusBadge(obra.status)}</td>
@@ -1539,7 +1561,7 @@ function populateObras() {
 
   const columns = [
     {key:'orcamento',label:'Orçamento',color:'var(--orange)'},
-    {key:'aprovada',label:'Aprovado',color:'#A76EF6'},
+    {key:'aprovada',label:'Aprovada',color:'#A76EF6'},
     {key:'andamento',label:'Em andamento',color:'var(--petrol-light)'},
     {key:'pausada',label:'Pausada',color:'var(--gray)'},
     {key:'atrasada',label:'Atrasada',color:'var(--red)'},
@@ -1549,10 +1571,10 @@ function populateObras() {
   columns.forEach((column) => {
     const items = obrasFiltradas.filter((obra) => obra.status === column.key);
     const cards = items.map((obra) => `
-      <div class="kanban-card" onclick="openObraDetail('${obra.code}')">
+      <div class="kanban-card" tabindex="0" role="button" onclick="openObraDetail('${obra.code}')">
         <div class="code">${obra.code}</div>
-        <div class="name">${obra.name}</div>
-        <div class="client">${obra.client}</div>
+        <div class="name">${escapeHtml(obra.name)}</div>
+        <div class="client">${escapeHtml(obra.client)}</div>
         <div class="meta">${statusBadge(obra.status)}<div class="deadline ${obra.status === 'atrasada' ? 'late' : ''}"><i class="ti ti-calendar"></i>${obra.prazo}</div></div>
       </div>
     `).join('');
@@ -1561,7 +1583,7 @@ function populateObras() {
       <div class="kanban-col">
         <div class="kanban-col-header">
           <div class="kanban-col-title"><span style="width:8px;height:8px;border-radius:50%;background:${column.color};display:inline-block"></span>${column.label}<span class="kanban-col-count">${items.length}</span></div>
-          <button style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px" onclick="showToast('Adicionar obra','info')"><i class="ti ti-plus"></i></button>
+          <button style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px" onclick="openModal('modal-nova-obra')" title="Nova obra" aria-label="Nova obra"><i class="ti ti-plus"></i></button>
         </div>
         <div class="kanban-cards">${cards || '<div style="padding:16px;text-align:center;font-size:12px;color:var(--text-dim)">Sem obras</div>'}</div>
       </div>
@@ -1585,7 +1607,7 @@ function populateOrc() {
 
   const lista = getFilteredOrcamentos();
   if (lista.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="muted" style="text-align:center">Nenhum orçamento encontrado com os filtros atuais.</td></tr>';
+    tbody.innerHTML = emptyStateRow(8, { hasData: orcamentos.length > 0, emptyText: 'Nenhum orçamento cadastrado ainda.', createLabel: 'Criar primeiro orçamento', createAction: "openModal('modal-novo-orc')", clearAction: 'clearOrcamentosFilters()' });
     return;
   }
 
@@ -1596,8 +1618,8 @@ function populateOrc() {
       : `<button class="btn btn-ghost btn-xs" disabled title="Orçamento sem ID"><i class="ti ti-edit"></i></button>`;
     tbody.innerHTML += `<tr onclick="openOrcamentoDetail('${orcId}')" style="cursor:pointer">
       <td class="mono">${orcamento.code}</td>
-      <td>${orcamento.client}</td>
-      <td class="muted">${orcamento.desc}</td>
+      <td>${escapeHtml(orcamento.client)}</td>
+      <td class="muted">${escapeHtml(orcamento.desc)}</td>
       <td><span style="font-weight:600;color:var(--petrol-light)">${orcamento.valor}</span></td>
       <td><span class="profit-up"><i class="ti ti-trending-up"></i>${orcamento.margem}</span></td>
       <td class="muted">${orcamento.validade}</td>
@@ -1732,7 +1754,7 @@ async function openOrcamentoDetail(orcamentoId) {
         const qtd = Number(item.quantidade || 0);
         const unit = Number(item.valor_unitario || 0);
         const total = ReisFlowMetrics.calculateItemCost([item]);
-        tbody.innerHTML += `<tr><td>${item.descricao || '—'}</td><td>${qtd.toLocaleString('pt-BR')}</td><td>${unit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td><td>${total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td></tr>`;
+        tbody.innerHTML += `<tr><td>${escapeHtml(item.descricao || '—')}</td><td>${qtd.toLocaleString('pt-BR')}</td><td>${unit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td><td>${total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td></tr>`;
       });
     }
   }
@@ -1790,7 +1812,7 @@ async function saveCompanyProfile() {
     telefone: document.getElementById('cfg-company-phone')?.value.trim() || null
   };
   if (!profile.nome) {
-    showToast('Informe a razão social da empresa.', 'warning');
+    showFieldError('cfg-company-name', 'Informe a razão social da empresa.');
     return;
   }
 
@@ -2094,7 +2116,7 @@ function populateOrcPreview() {
     const unit = ReisFlowMetrics.parseMoney(item.unit);
     const total = Number(item.qtd) * unit;
     container.innerHTML += `<div style="display:grid;grid-template-columns:1fr 80px 100px 90px;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px">
-      <span>${item.desc}</span><span style="text-align:center;color:var(--text-muted)">${item.qtd}</span><span style="color:var(--text-muted)">${formatCurrencyBRL(unit)}</span><span style="text-align:right;font-weight:600">${formatCurrencyBRL(total)}</span>
+      <span>${escapeHtml(item.desc)}</span><span style="text-align:center;color:var(--text-muted)">${escapeHtml(item.qtd)}</span><span style="color:var(--text-muted)">${formatCurrencyBRL(unit)}</span><span style="text-align:right;font-weight:600">${formatCurrencyBRL(total)}</span>
     </div>`;
   });
   const calculation = ReisFlowMetrics.calculateBudget({
@@ -2426,9 +2448,9 @@ function renderClientesTableRows(lista) {
     const metrics = getClienteDashboardMetrics(cliente);
     const clienteRef = encodeURIComponent(String(cliente.id || cliente.doc || ''));
     tbody.innerHTML += `<tr onclick="viewCliente('${clienteRef}')" style="cursor:pointer">
-      <td><div style="display:flex;align-items:center;gap:10px"><div class="avatar-sm avatar" style="background:${cliente.bg}">${cliente.initials}</div><div><div class="bold">${cliente.name}</div><div style="font-size:11px;color:var(--text-muted)">${cliente.tipo}</div></div></div></td>
-      <td class="mono" style="font-size:11px">${cliente.doc}</td>
-      <td class="muted">${cliente.tel}</td>
+      <td><div style="display:flex;align-items:center;gap:10px"><div class="avatar-sm avatar" style="background:${cliente.bg}">${escapeHtml(cliente.initials)}</div><div><div class="bold">${escapeHtml(cliente.name)}</div><div style="font-size:11px;color:var(--text-muted)">${cliente.tipo}</div></div></div></td>
+      <td class="mono" style="font-size:11px">${escapeHtml(cliente.doc)}</td>
+      <td class="muted">${escapeHtml(cliente.tel)}</td>
       <td><span class="badge badge-info">${metrics.totalObras} obras</span></td>
       <td><span class="profit-up"><i class="ti ti-trending-up"></i>${formatCurrencyBRL(metrics.valorContratado)}</span></td>
       <td>${statusBadge(cliente.status)}</td>

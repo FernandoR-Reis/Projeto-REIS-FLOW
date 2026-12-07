@@ -74,7 +74,6 @@ const ESTOQUE_FILTERS_SESSION_KEY = 'reisflow_estoque_filters';
 const FORNECEDORES_DATA_STORAGE_KEY = 'reisflow_fornecedores_data';
 const FORNECEDORES_FILTERS_SESSION_KEY = 'reisflow_fornecedores_filters';
 const USUARIOS_SISTEMA_STORAGE_KEY = 'reisflow_usuarios_sistema_data';
-const USUARIOS_SISTEMA_FILTERS_SESSION_KEY = 'reisflow_usuarios_sistema_filters';
 
 window._estoqueFilters = window._estoqueFilters || {
   search: '',
@@ -84,12 +83,6 @@ window._estoqueFilters = window._estoqueFilters || {
 window._fornecedoresFilters = window._fornecedoresFilters || {
   search: '',
   categoria: 'todos',
-  status: 'todos'
-};
-
-window._usuariosSistemaFilters = window._usuariosSistemaFilters || {
-  search: '',
-  perfil: 'todos',
   status: 'todos'
 };
 
@@ -286,96 +279,6 @@ function seedUsuariosSistemaFromEquipes() {
   });
 }
 
-async function syncUsuariosSistemaFromSupabase(options = {}) {
-  const { silent = true } = options;
-  if (!window.db?.from) return false;
-
-  const hasSession = await hasSupabaseSession();
-  if (!hasSession) return false;
-
-  try {
-    const { data, error } = await db
-      .from('usuarios_sistema')
-      .select('id, equipe_id, auth_user_id, empresa_id, nome, email, perfil, status, ultimo_acesso, empresa, convites_enviados')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    replaceUsuariosSistemaData(data || []);
-    seedUsuariosSistemaFromEquipes();
-    saveUsuariosSistemaToStorage();
-    return true;
-  } catch (error) {
-    if (!silent) {
-      showToast(`Falha ao carregar usuários no banco: ${error?.message || 'erro desconhecido'}`, 'warning');
-    }
-    return false;
-  }
-}
-
-async function upsertUsuarioSistemaSupabase(item, editId = '') {
-  if (!window.db?.from) return { ok: false, fallback: true, error: null };
-  const hasSession = await hasSupabaseSession();
-  if (!hasSession) return { ok: false, fallback: true, error: null };
-
-  try {
-    const payload = {
-      equipe_id: item?.equipeId || null,
-      nome: String(item?.nome || '').trim(),
-      email: String(item?.email || '').trim(),
-      perfil: String(item?.perfil || 'Visualizador').trim(),
-      status: String(item?.status || 'convite_pendente').trim(),
-      ultimo_acesso: item?.ultimoAcesso || null,
-      empresa: String(item?.empresa || '').trim(),
-      convites_enviados: Number(item?.convitesEnviados || 0) || 0,
-      auth_user_id: item?.authUserId || null
-    };
-
-    if (editId) {
-      const { data, error } = await db
-        .from('usuarios_sistema')
-        .update(payload)
-        .eq('id', editId)
-        .select('id, equipe_id, auth_user_id, empresa_id, nome, email, perfil, status, ultimo_acesso, empresa, convites_enviados')
-        .single();
-
-      if (error) throw error;
-      return { ok: true, row: data };
-    }
-
-    const { data, error } = await db
-      .from('usuarios_sistema')
-      .insert(payload)
-      .select('id, equipe_id, auth_user_id, empresa_id, nome, email, perfil, status, ultimo_acesso, empresa, convites_enviados')
-      .single();
-
-    if (error) throw error;
-    return { ok: true, row: data };
-  } catch (error) {
-    return { ok: false, fallback: false, error };
-  }
-}
-
-async function updateUsuarioSistemaStatusSupabase(id, nextStatus) {
-  if (!window.db?.from) return { ok: false, fallback: true, error: null };
-  const hasSession = await hasSupabaseSession();
-  if (!hasSession) return { ok: false, fallback: true, error: null };
-
-  try {
-    const { data, error } = await db
-      .from('usuarios_sistema')
-      .update({ status: nextStatus })
-      .eq('id', id)
-      .select('id, equipe_id, auth_user_id, empresa_id, nome, email, perfil, status, ultimo_acesso, empresa, convites_enviados')
-      .single();
-
-    if (error) throw error;
-    return { ok: true, row: data };
-  } catch (error) {
-    return { ok: false, fallback: false, error };
-  }
-}
-
 function loadUsuariosSistemaFromStorage() {
   try {
     const raw = window.ReisFlowTenantStorage?.getItem(USUARIOS_SISTEMA_STORAGE_KEY);
@@ -395,154 +298,6 @@ function loadUsuariosSistemaFromStorage() {
   }
 }
 
-function saveUsuariosSistemaFiltersToSession() {
-  try {
-    sessionStorage.setItem(USUARIOS_SISTEMA_FILTERS_SESSION_KEY, JSON.stringify(window._usuariosSistemaFilters || {}));
-  } catch {
-    // falha silenciosa
-  }
-}
-
-function loadUsuariosSistemaFiltersFromSession() {
-  try {
-    const raw = sessionStorage.getItem(USUARIOS_SISTEMA_FILTERS_SESSION_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return;
-    window._usuariosSistemaFilters = {
-      search: String(parsed.search || ''),
-      perfil: String(parsed.perfil || 'todos'),
-      status: String(parsed.status || 'todos')
-    };
-  } catch {
-    window._usuariosSistemaFilters = window._usuariosSistemaFilters || { search: '', perfil: 'todos', status: 'todos' };
-  }
-}
-
-function syncUsuariosSistemaFiltersUI() {
-  const filters = window._usuariosSistemaFilters || { search: '', perfil: 'todos', status: 'todos' };
-  const searchEl = document.getElementById('usr-filter-search');
-  const perfilEl = document.getElementById('usr-filter-perfil');
-  const statusEl = document.getElementById('usr-filter-status');
-  if (searchEl) searchEl.value = filters.search || '';
-  if (perfilEl) perfilEl.value = filters.perfil || 'todos';
-  if (statusEl) statusEl.value = filters.status || 'todos';
-}
-
-function getFilteredUsuariosSistema() {
-  const filters = window._usuariosSistemaFilters || { search: '', perfil: 'todos', status: 'todos' };
-  const search = normalizeUsuarioSistemaText(filters.search || '');
-  const perfil = normalizeUsuarioSistemaText(filters.perfil || 'todos');
-  const status = normalizeUsuarioSistemaText(filters.status || 'todos');
-
-  return (Array.isArray(usuariosSistemaData) ? usuariosSistemaData : []).filter((item) => {
-    if (perfil !== 'todos' && normalizeUsuarioSistemaText(item.perfil) !== perfil) return false;
-    if (status !== 'todos' && normalizeUsuarioSistemaText(item.status) !== status) return false;
-    if (!search) return true;
-    const searchable = `${item.nome} ${item.email} ${item.perfil} ${item.empresa}`;
-    return normalizeUsuarioSistemaText(searchable).includes(search);
-  });
-}
-
-function getUsuarioSistemaStatusLabel(status) {
-  const value = normalizeUsuarioSistemaText(status);
-  if (value === 'ativo') return '<span class="badge badge-success">Ativo</span>';
-  if (value === 'bloqueado') return '<span class="badge badge-danger">Bloqueado</span>';
-  return '<span class="badge badge-neutral">Sem acesso</span>';
-}
-
-function populateUsuariosSistema() {
-  const tbody = document.getElementById('usr-tbody');
-  if (!tbody) return;
-  tbody.innerHTML = '';
-
-  const list = getFilteredUsuariosSistema();
-  if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Nenhum usuário encontrado com os filtros atuais.</td></tr>';
-    updateUsuariosSistemaSummary();
-    return;
-  }
-
-  list.forEach((item) => {
-    const idSafe = String(item.id || '').replace(/'/g, '&#39;');
-    const equipe = (Array.isArray(equipeData) ? equipeData : []).find((member) => String(member.id || '') === String(item.equipeId || ''));
-    const nomeEquipe = equipe?.name || equipe?.nome || item.nome;
-    tbody.innerHTML += `<tr>
-      <td>
-        <div class="bold">${item.nome}</div>
-        <div style="font-size:11px;color:var(--text-muted)">${nomeEquipe}</div>
-      </td>
-      <td class="muted">${item.email || '—'}</td>
-      <td><span class="badge badge-neutral">${item.perfil}</span></td>
-      <td>${getUsuarioSistemaStatusLabel(item.status)}</td>
-      <td class="muted">${item.ultimoAcesso ? new Date(item.ultimoAcesso).toLocaleString('pt-BR') : 'Sem acesso ainda'}</td>
-      <td class="muted">${item.empresa || '—'}</td>
-      <td><div style="display:flex;gap:4px"><button class="btn btn-ghost btn-xs" onclick="openEditarUsuarioSistema('${idSafe}')"><i class="ti ti-edit"></i></button><button class="btn btn-ghost btn-xs" onclick="toggleUsuarioSistemaStatus('${idSafe}')"><i class="ti ti-lock"></i></button></div></td>
-    </tr>`;
-  });
-
-  updateUsuariosSistemaSummary();
-}
-
-function updateUsuariosSistemaSummary() {
-  const summary = document.getElementById('usuarios-summary');
-  if (!summary) return;
-  const total = (Array.isArray(usuariosSistemaData) ? usuariosSistemaData : []).length;
-  const ativos = (Array.isArray(usuariosSistemaData) ? usuariosSistemaData : []).filter((item) => item.status === 'ativo').length;
-  summary.textContent = `${total} usuários cadastrados · ${ativos} ativos`;
-}
-
-function onUsuariosSistemaFiltersChange() {
-  window._usuariosSistemaFilters = {
-    search: document.getElementById('usr-filter-search')?.value || '',
-    perfil: document.getElementById('usr-filter-perfil')?.value || 'todos',
-    status: document.getElementById('usr-filter-status')?.value || 'todos'
-  };
-  saveUsuariosSistemaFiltersToSession();
-  populateUsuariosSistema();
-}
-
-function clearUsuariosSistemaFilters() {
-  window._usuariosSistemaFilters = { search: '', perfil: 'todos', status: 'todos' };
-  saveUsuariosSistemaFiltersToSession();
-  syncUsuariosSistemaFiltersUI();
-  populateUsuariosSistema();
-}
-
-function resetUsuarioSistemaModal() {
-  // Fluxo legado substituido pelo cadastro de acesso em Equipes.
-}
-
-function renderUsuariosSistemaColaboradorOptions() {
-  // Fluxo legado substituido pelo cadastro direto em Equipes.
-}
-
-function openNovoUsuarioSistema() {
-  openPermissoesEquipeModal();
-}
-
-function openEditarUsuarioSistema(id) {
-  const item = (Array.isArray(usuariosSistemaData) ? usuariosSistemaData : []).find((row) => String(row.id || '') === String(id || ''));
-  if (!item) {
-    showToast('Usuário não encontrado.', 'warning');
-    return;
-  }
-  if (item.equipeId) {
-    openEditarMembroEquipe(item.equipeId);
-    return;
-  }
-  showToast('Edite este acesso pelo cadastro do colaborador em Equipes.', 'info');
-}
-
-function toggleUsuarioSistemaStatus(id) {
-  const idx = (Array.isArray(usuariosSistemaData) ? usuariosSistemaData : []).findIndex((row) => String(row.id || '') === String(id || ''));
-  if (idx < 0) return;
-  usuariosSistemaData[idx].status = usuariosSistemaData[idx].status === 'bloqueado' ? 'ativo' : 'bloqueado';
-  saveUsuariosSistemaToStorage();
-  populateUsuariosSistema();
-  showToast(usuariosSistemaData[idx].status === 'bloqueado' ? 'Usuário bloqueado.' : 'Usuário ativado.', 'success');
-}
-
 function getPermissaoAcessoByEquipeId(equipeId) {
   const id = String(equipeId || '').trim();
   if (!id) return null;
@@ -551,7 +306,7 @@ function getPermissaoAcessoByEquipeId(equipeId) {
 
 async function refreshCompanyPermissionUsers() {
   if (!hasModulePermission('usuarios', 'admin')) {
-    throw new Error('Somente o administrador da organizacao pode gerenciar permissoes.');
+    throw new Error('Somente o administrador da empresa pode gerenciar permissões.');
   }
   if (window._reisActiveAuthScope === 'local-demo') {
     loadUsuariosSistemaFromStorage();
@@ -560,7 +315,7 @@ async function refreshCompanyPermissionUsers() {
 
   const { data, error } = await db.rpc('app_company_users');
   if (error) throw error;
-  if (!Array.isArray(data)) throw new Error('O servidor retornou uma lista de usuarios invalida.');
+  if (!Array.isArray(data)) throw new Error('O servidor retornou uma lista de usuários inválida.');
 
   usuariosSistemaData.length = 0;
   data.forEach((item, index) => {
@@ -595,7 +350,7 @@ async function refreshCompanyPermissionUsers() {
 
 async function salvarAcessoUsuarioViaConvite(member, perfil, status) {
   if (!window.db?.functions?.invoke) {
-    throw new Error('O servico de convite nao esta disponivel.');
+    throw new Error('O serviço de convite não está disponível no momento.');
   }
 
   const { data, error } = await db.functions.invoke('invite-user', {
@@ -610,15 +365,9 @@ async function salvarAcessoUsuarioViaConvite(member, perfil, status) {
 
   if (error) throw error;
   if (!data?.ok || !data.row) {
-    throw new Error(data?.error || 'O servidor nao confirmou a atualizacao do acesso.');
+    throw new Error(data?.error || 'O servidor não confirmou a atualização do acesso.');
   }
   return normalizeUsuarioSistema(data.row, 0);
-}
-
-function getPermissaoStatusBadgeByEquipeId(equipeId) {
-  const acesso = getPermissaoAcessoByEquipeId(equipeId);
-  if (!acesso) return '<span class="badge badge-neutral">Sem acesso</span>';
-  return getUsuarioSistemaStatusLabel(acesso.status);
 }
 
 function getPermissaoPerfilByEquipeId(equipeId) {
@@ -651,7 +400,7 @@ function populatePermissoesEquipeModal() {
 
   const list = getPermissoesEquipeFilteredList();
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Nenhum usuario vinculado encontrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Nenhum usuário vinculado encontrado.</td></tr>';
     updatePermissoesEquipeSummary();
     return;
   }
@@ -697,14 +446,14 @@ function onPermissoesEquipeFiltersChange() {
 async function openPermissoesEquipeModal() {
   openModal('modal-permissoes-equipe');
   const tbody = document.getElementById('eq-permissoes-tbody');
-  if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Carregando usuarios...</td></tr>';
+  if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Carregando usuários...</td></tr>';
   try {
     await refreshCompanyPermissionUsers();
     populatePermissoesEquipeModal();
   } catch (error) {
     console.error('Falha ao carregar usuarios e permissoes da organizacao.', error);
-    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Nao foi possivel carregar os usuarios.</td></tr>';
-    showToast(`Nao foi possivel carregar os usuarios: ${error?.message || 'erro desconhecido'}`, 'error');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center">Não foi possível carregar os usuários.</td></tr>';
+    showToast(`Não foi possível carregar os usuários: ${friendlyErrorMessage(error, 'erro desconhecido')}`, 'error');
   }
 }
 
@@ -716,7 +465,7 @@ function openNovoMembroFromPermissoes() {
 function openEditarPermissaoEquipe(memberId) {
   const user = usuariosSistemaData.find((item) => String(item.authUserId || '') === String(memberId || ''));
   if (!user || user.isAdmin) {
-    showToast('As permissoes administrativas nao podem ser alteradas por esta tela.', 'warning');
+    showToast('As permissões administrativas não podem ser alteradas por esta tela.', 'warning');
     return;
   }
   window._editingPermissionUserId = user.authUserId;
@@ -796,7 +545,7 @@ function onPermissionMatrixChange(event) {
 async function saveUserPermissions() {
   const targetUserId = String(window._editingPermissionUserId || '').trim();
   if (!targetUserId) {
-    showToast('Selecione um usuario antes de salvar permissoes.', 'warning');
+    showToast('Selecione um usuário antes de salvar permissões.', 'warning');
     return;
   }
   const templateKey = String(document.getElementById('permission-template')?.value || 'personalizado');
@@ -809,7 +558,7 @@ async function saveUserPermissions() {
     }
   });
   if (!Object.values(permissions).some((module) => module.view)) {
-    showToast('Conceda acesso de visualizacao a pelo menos um modulo.', 'warning');
+    showToast('Conceda acesso de visualização a pelo menos um módulo.', 'warning');
     return;
   }
 
@@ -831,53 +580,12 @@ async function saveUserPermissions() {
     }
     closeModal('modal-user-permissions-editor');
     populatePermissoesEquipeModal();
-    showToast('Permissoes salvas com sucesso.', 'success');
+    showToast('Permissões salvas com sucesso.', 'success');
   } catch (error) {
     console.error('Falha ao salvar permissoes do usuario.', error);
-    showToast(`Nao foi possivel salvar as permissoes: ${error?.message || 'erro desconhecido'}`, 'error');
+    showToast(`Não foi possível salvar as permissões: ${friendlyErrorMessage(error, 'erro desconhecido')}`, 'error');
   } finally {
     if (button) button.disabled = false;
-  }
-}
-
-async function togglePermissaoEquipeStatus(memberId) {
-  const acesso = usuariosSistemaData.find((item) => String(item.authUserId || '') === String(memberId || ''));
-  const member = equipeData.find((item) => String(item.id || '') === String(acesso?.equipeId || ''));
-  if (!member || !acesso) {
-    showToast('A conta nao possui um vinculo confirmado com um membro da equipe.', 'warning');
-    return;
-  }
-  if (acesso.isAdmin) {
-    showToast('A membership de administrador nao pode ser bloqueada por este fluxo.', 'warning');
-    return;
-  }
-
-  const currentStatus = String(acesso.status || '').toLowerCase();
-  if (currentStatus !== 'ativo' && currentStatus !== 'bloqueado') {
-    showToast('Defina o acesso pelo cadastro do colaborador.', 'warning');
-    return;
-  }
-
-  const nextStatus = currentStatus === 'bloqueado' ? 'ativo' : 'bloqueado';
-  if (!await hasSupabaseSession()) {
-    const idx = usuariosSistemaData.findIndex((row) => String(row.id || '') === String(acesso.id || ''));
-    if (idx >= 0) {
-      usuariosSistemaData[idx].status = nextStatus;
-      saveUsuariosSistemaToStorage();
-      populatePermissoesEquipeModal();
-      showToast('Acesso atualizado localmente.', 'warning');
-      return;
-    }
-  }
-
-  try {
-    await salvarAcessoUsuarioViaConvite(member, acesso.perfil, nextStatus);
-    await refreshCompanyPermissionUsers();
-    populatePermissoesEquipeModal();
-    showToast(nextStatus === 'bloqueado' ? 'Acesso bloqueado.' : 'Acesso liberado.', 'success');
-  } catch (error) {
-    console.error('Falha ao alterar o acesso do membro.', error);
-    showToast(`Nao foi possivel alterar o acesso: ${error?.message || 'erro desconhecido'}`, 'error');
   }
 }
 
@@ -887,24 +595,6 @@ function onEquipeAcessoChange(value) {
   const hasAccess = String(value || 'nao') === 'sim';
   perfil.disabled = !hasAccess;
   if (!hasAccess) perfil.value = 'Visualizador';
-}
-
-function buildUsuarioSistemaPayload() {
-  return {
-    equipeId: '',
-    email: '',
-    perfil: 'Visualizador',
-    status: 'bloqueado',
-    nome: ''
-  };
-}
-
-async function salvarUsuarioSistema() {
-  showToast('Cadastro de acesso agora é feito no modal de Equipes.', 'info');
-}
-
-function loadUsuariosSistemaIntoUI() {
-  loadUsuariosSistemaFromStorage();
 }
 
 async function refreshUsuariosSistemaData() {
@@ -956,7 +646,7 @@ function getSystemConfig() {
 
 function saveSystemConfig(config) {
   if (typeof hasModulePermission === 'function' && !hasModulePermission('cadastros', 'admin')) {
-    throw new Error('Voce nao tem permissao para administrar cadastros auxiliares.');
+    throw new Error('Você não tem permissão para administrar cadastros auxiliares.');
   }
   if (window._systemConfigStorageInvalid) {
     throw new Error('Os cadastros salvos estão inválidos; os dados atuais foram preservados e precisam ser revisados.');
@@ -1146,20 +836,20 @@ function renderSystemConfigEditor() {
 
 function saveSystemConfigFromEditor() {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para administrar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para administrar cadastros auxiliares.', 'warning');
     return;
   }
   try {
     saveSystemConfig(getSystemConfig());
     showToast('Cadastros auxiliares salvos com sucesso!', 'success');
   } catch (error) {
-    showToast(`Não foi possível salvar os cadastros auxiliares: ${error.message}`, 'error');
+    showToast(`Não foi possível salvar os cadastros auxiliares: ${friendlyErrorMessage(error)}`, 'error');
   }
 }
 
 function resetSystemConfigToDefaults() {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para administrar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para administrar cadastros auxiliares.', 'warning');
     return;
   }
   const current = getSystemConfig();
@@ -1183,7 +873,7 @@ function resetSystemConfigToDefaults() {
   try {
     saveSystemConfig(next);
   } catch (error) {
-    showToast(`Não foi possível restaurar os cadastros: ${error.message}`, 'error');
+    showToast(`Não foi possível restaurar os cadastros: ${friendlyErrorMessage(error)}`, 'error');
     return;
   }
   refreshConfigDrivenSelects();
@@ -1205,7 +895,7 @@ function cloneSystemConfig(config = getSystemConfig()) {
 
 function openConfigItemEditor(kind, area = '') {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para administrar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para administrar cadastros auxiliares.', 'warning');
     return;
   }
   let containerId = {
@@ -1284,14 +974,14 @@ function persistConfigMutation(next, successMessage) {
     if (successMessage) showToast(successMessage, 'success');
     return true;
   } catch (error) {
-    showToast(`Não foi possível salvar o cadastro: ${error.message}`, 'error');
+    showToast(`Não foi possível salvar o cadastro: ${friendlyErrorMessage(error)}`, 'error');
     return false;
   }
 }
 
 function addConfigItem(kind, value, area = '') {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para administrar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para administrar cadastros auxiliares.', 'warning');
     return false;
   }
   const label = String(value || '').trim();
@@ -1345,7 +1035,7 @@ function addConfigItem(kind, value, area = '') {
 
 function renameConfigItem(kind, currentValue, value, area = '') {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para administrar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para administrar cadastros auxiliares.', 'warning');
     return false;
   }
   const label = String(value || '').trim();
@@ -1395,7 +1085,7 @@ function renameConfigItem(kind, currentValue, value, area = '') {
 
 function deleteConfigItem(kind, value, area = '') {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para administrar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para administrar cadastros auxiliares.', 'warning');
     return false;
   }
   if (kind === 'teamAreas' && (getSystemConfig().teamRolesByArea[value] || []).length > 0) {
@@ -1422,7 +1112,7 @@ function deleteConfigItem(kind, value, area = '') {
 
 function toggleContextConfigEditor(kind, context, forceOpen) {
   if (!hasModulePermission('cadastros', 'admin')) {
-    showToast('Voce nao tem permissao para criar cadastros auxiliares.', 'warning');
+    showToast('Você não tem permissão para criar cadastros auxiliares.', 'warning');
     return;
   }
   const panel = document.getElementById(`context-config-${kind}-${context}`);
@@ -1575,28 +1265,11 @@ function createEquipeFieldFormatter(kind) {
     };
   }
 
-  if (type === 'comissao') {
-    return (value) => {
-      let text = String(value || '').replace('%', '').replace(/\./g, ',').replace(/[^\d,]/g, '');
-      if (!text) return '';
-
-      const commaIndex = text.indexOf(',');
-      if (commaIndex >= 0) {
-        const intPart = text.slice(0, commaIndex);
-        const decPart = text.slice(commaIndex + 1).replace(/,/g, '').slice(0, 2);
-        text = `${intPart || '0'},${decPart}`;
-      }
-
-      return text;
-    };
-  }
-
   return (value) => String(value || '');
 }
 
 const _equipePhoneFormatter = createEquipeFieldFormatter('telefone');
 const _equipeDiariaFormatter = createEquipeFieldFormatter('diaria');
-const _equipeComissaoFormatter = createEquipeFieldFormatter('comissao');
 
 function onEquipePhoneInput(input) {
   if (!input) return;
@@ -1606,26 +1279,6 @@ function onEquipePhoneInput(input) {
 function onEquipeDiariaInput(input) {
   if (!input) return;
   input.value = _equipeDiariaFormatter(input.value);
-}
-
-function onEquipeComissaoInput(input) {
-  if (!input) return;
-  input.value = _equipeComissaoFormatter(input.value);
-}
-
-function formatEquipeComissaoValue(value) {
-  const raw = _equipeComissaoFormatter(value || '');
-  if (!raw) return '0%';
-
-  const clean = String(raw).endsWith(',') ? String(raw).slice(0, -1) : String(raw);
-  if (!clean) return '0%';
-  return `${clean}%`;
-}
-
-function onEquipeComissaoBlur(input) {
-  if (!input) return;
-  const raw = _equipeComissaoFormatter(input.value);
-  input.value = raw ? formatEquipeComissaoValue(raw) : '';
 }
 
 function setEquipeRoleOptions(area, selectedRole = '') {
@@ -1727,16 +1380,6 @@ function normalizeEquipeMember(member, index = 0) {
     tel: String(member?.tel || ''),
     email: String(member?.email || '')
   };
-}
-
-function parseEquipeComissaoToNumber(value) {
-  const raw = String(value || '')
-    .replace('%', '')
-    .replace(/\./g, '')
-    .replace(',', '.')
-    .replace(/[^\d.-]/g, '');
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : 0;
 }
 
 function mapEquipeRowToUi(row, index = 0) {
@@ -2019,8 +1662,8 @@ function renderEquipeObrasList(obrasList) {
   container.innerHTML = obrasList.slice(0, 12).map((obra) => `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px">
       <div>
-        <div style="font-size:12px;font-weight:600">${obra.code || '—'} · ${obra.name || 'Sem nome'}</div>
-        <div style="font-size:11px;color:var(--text-muted)">${obra.client || '—'} · ${obra.prazo || '—'}</div>
+        <div style="font-size:12px;font-weight:600">${escapeHtml(obra.code || '—')} · ${escapeHtml(obra.name || 'Sem nome')}</div>
+        <div style="font-size:11px;color:var(--text-muted)">${escapeHtml(obra.client || '—')} · ${escapeHtml(obra.prazo || '—')}</div>
       </div>
       <div>${statusBadge(obra.status || 'andamento')}</div>
     </div>
@@ -2039,8 +1682,8 @@ function renderEquipePagamentosList(payments) {
   container.innerHTML = payments.slice(0, 12).map((item) => `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px">
       <div>
-        <div style="font-size:12px;font-weight:600">${item.ref || '—'} · ${item.forn || item.fornecedor || '—'}</div>
-        <div style="font-size:11px;color:var(--text-muted)">${item.cat || '—'} · ${item.venc || '—'}</div>
+        <div style="font-size:12px;font-weight:600">${escapeHtml(item.ref || '—')} · ${escapeHtml(item.forn || item.fornecedor || '—')}</div>
+        <div style="font-size:11px;color:var(--text-muted)">${escapeHtml(item.cat || '—')} · ${escapeHtml(item.venc || '—')}</div>
       </div>
       <div style="text-align:right">
         <div style="font-size:12px;font-weight:700;color:var(--red)">${item.valor || 'R$ 0'}</div>
@@ -2661,7 +2304,7 @@ async function toggleFornecedorStatus(id) {
     fornecedoresData[idx].status = nextStatus;
     fornecedoresLastSyncSource = 'local';
   } else {
-    showToast(`Erro ao alterar status do fornecedor: ${result?.error?.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao alterar status do fornecedor: ${friendlyErrorMessage(result?.error, 'falha desconhecida')}`, 'error');
     return;
   }
 
@@ -2688,31 +2331,31 @@ async function salvarFornecedor() {
   const status = String(document.getElementById('forn-status')?.value || 'ativo').trim().toLowerCase();
 
   if (!nome) {
-    showToast('Informe o nome do fornecedor.', 'warning');
+    showFieldError('forn-nome', 'Informe o nome do fornecedor.');
     return;
   }
   if (!categoria) {
-    showToast('Selecione a categoria do fornecedor.', 'warning');
+    showFieldError('forn-categoria', 'Selecione a categoria do fornecedor.');
     return;
   }
   if (!vendedor) {
-    showToast('Informe o vendedor do fornecedor.', 'warning');
+    showFieldError('forn-vendedor', 'Informe o vendedor do fornecedor.');
     return;
   }
   if (String(telefone).replace(/\D/g, '').length < 10) {
-    showToast('Informe um telefone válido do fornecedor.', 'warning');
+    showFieldError('forn-telefone', 'Informe um telefone válido do fornecedor.');
     return;
   }
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    showToast('Informe um e-mail válido do fornecedor.', 'warning');
+    showFieldError('forn-email', 'Informe um e-mail válido do fornecedor.');
     return;
   }
   if (String(cnpj).replace(/\D/g, '').length !== 14) {
-    showToast('Informe um CNPJ válido do fornecedor.', 'warning');
+    showFieldError('forn-cnpj', 'Informe um CNPJ válido do fornecedor.');
     return;
   }
   if (!status) {
-    showToast('Selecione o status do fornecedor.', 'warning');
+    showFieldError('forn-status', 'Selecione o status do fornecedor.');
     return;
   }
 
@@ -2739,7 +2382,7 @@ async function salvarFornecedor() {
 
   const dbResult = await upsertFornecedorSupabase(normalized, editId);
   if (!dbResult.ok && !dbResult.fallback) {
-    showToast(`Erro ao salvar fornecedor no banco: ${dbResult?.error?.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao salvar fornecedor no banco: ${friendlyErrorMessage(dbResult?.error, 'falha desconhecida')}`, 'error');
     return;
   }
 
@@ -2803,7 +2446,7 @@ function populateFornecedores() {
   tbody.innerHTML = '';
   const list = getFilteredFornecedores();
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center">Nenhum fornecedor encontrado com os filtros atuais.</td></tr>';
+    tbody.innerHTML = emptyStateRow(7, { hasData: fornecedoresData.length > 0, emptyText: 'Nenhum fornecedor cadastrado ainda.', createLabel: 'Cadastrar fornecedor', createAction: "openModal('modal-novo-fornecedor')", clearAction: 'clearFornecedoresFilters()' });
     updateFornecedoresSummary();
     return;
   }
@@ -2812,11 +2455,11 @@ function populateFornecedores() {
     const idSafe = String(item.id || '').replace(/'/g, '&#39;');
     const categoryLabel = getFornecedorCategoryLabel(item.categoria);
     tbody.innerHTML += `<tr>
-      <td><div class="bold">${item.nome}</div>${item.cnpj ? `<div style="font-size:11px;color:var(--text-muted)">${item.cnpj}</div>` : ''}</td>
-      <td><span class="badge badge-neutral">${categoryLabel}</span></td>
-      <td class="muted">${item.vendedor || '—'}</td>
-      <td class="muted">${item.telefone || '—'}</td>
-      <td class="muted">${item.email || '—'}</td>
+      <td><div class="bold">${escapeHtml(item.nome)}</div>${item.cnpj ? `<div style="font-size:11px;color:var(--text-muted)">${escapeHtml(item.cnpj)}</div>` : ''}</td>
+      <td><span class="badge badge-neutral">${escapeHtml(categoryLabel)}</span></td>
+      <td class="muted">${escapeHtml(item.vendedor || '—')}</td>
+      <td class="muted">${escapeHtml(item.telefone || '—')}</td>
+      <td class="muted">${escapeHtml(item.email || '—')}</td>
       <td>${statusBadge(item.status || 'ativo')}</td>
       <td><div style="display:flex;gap:4px"><button class="btn btn-ghost btn-xs" onclick="openEditarFornecedor('${idSafe}')"><i class="ti ti-edit"></i></button><button class="btn btn-ghost btn-xs" onclick="toggleFornecedorStatus('${idSafe}')"><i class="ti ${item.status === 'ativo' ? 'ti-user-x' : 'ti-user-check'}"></i></button></div></td>
     </tr>`;
@@ -2846,15 +2489,15 @@ function populateFin() {
     receiveTable.innerHTML = '';
     const filteredRec = financRec.filter((item) => matchesFinFilters(item, 'receber', filtros));
     if (filteredRec.length === 0) {
-      receiveTable.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center">Nenhum lançamento encontrado com os filtros atuais.</td></tr>';
+      receiveTable.innerHTML = emptyStateRow(7, { hasData: financRec.length > 0, emptyText: 'Nenhuma conta a receber lançada ainda.', createLabel: 'Novo lançamento', createAction: "openModal('modal-lancamento')", clearAction: 'clearFinFilters()' });
     }
     filteredRec.forEach((item) => {
       const refSafe = String(item.ref || '').replace(/'/g, '&#39;');
       const isQuitado = ['recebido', 'pago'].includes(String(item.status || '').toLowerCase());
       receiveTable.innerHTML += `<tr>
-        <td class="mono">${item.ref}</td>
-        <td><div class="bold">${item.client}</div><div style="font-size:11px;color:var(--text-muted)">${item.obra}</div></td>
-        <td class="muted">${item.desc}</td>
+        <td class="mono">${escapeHtml(item.ref)}</td>
+        <td><div class="bold">${escapeHtml(item.client)}</div><div style="font-size:11px;color:var(--text-muted)">${escapeHtml(item.obra)}</div></td>
+        <td class="muted">${escapeHtml(item.desc)}</td>
         <td><span style="font-weight:700;color:var(--green)">${item.valor}</span></td>
         <td class="muted">${item.venc}</td>
         <td>${renderFinanceStatus(item)}</td>
@@ -2868,15 +2511,15 @@ function populateFin() {
     payTable.innerHTML = '';
     const filteredPag = financPag.filter((item) => matchesFinFilters(item, 'pagar', filtros));
     if (filteredPag.length === 0) {
-      payTable.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center">Nenhum lançamento encontrado com os filtros atuais.</td></tr>';
+      payTable.innerHTML = emptyStateRow(7, { hasData: financPag.length > 0, emptyText: 'Nenhuma conta a pagar lançada ainda.', createLabel: 'Novo lançamento', createAction: "openModal('modal-lancamento')", clearAction: 'clearFinFilters()' });
     }
     filteredPag.forEach((item) => {
       const refSafe = String(item.ref || '').replace(/'/g, '&#39;');
       const isQuitado = ['pago', 'recebido'].includes(String(item.status || '').toLowerCase());
       payTable.innerHTML += `<tr>
-        <td class="mono">${item.ref}</td>
-        <td class="bold">${item.forn}</td>
-        <td><span class="badge badge-neutral">${item.cat}</span></td>
+        <td class="mono">${escapeHtml(item.ref)}</td>
+        <td class="bold">${escapeHtml(item.forn)}</td>
+        <td><span class="badge badge-neutral">${escapeHtml(item.cat)}</span></td>
         <td><span style="font-weight:700;color:var(--red)">${item.valor}</span></td>
         <td class="muted">${item.venc}</td>
         <td>${renderFinanceStatus(item)}</td>
@@ -2904,11 +2547,6 @@ function renderFinanceStatus(item) {
 function normalizeFinText(value) {
   if (typeof normalizeFilterValue === 'function') return normalizeFilterValue(value);
   return String(value || '').toLowerCase().trim();
-}
-
-function isFinQuitado(status) {
-  const s = String(status || '').toLowerCase();
-  return s === 'recebido' || s === 'pago';
 }
 
 function matchesFinFilters(item, tipo, filtros) {
@@ -2957,16 +2595,6 @@ function onFinFiltersChange() {
   saveFinFiltersToSession();
 
   populateFin();
-}
-
-function getFinanceEventDate(item) {
-  return parseFinanceDate(item?.paidAt || item?.paid_at || '');
-}
-
-function isSameMonthYear(date, refDate) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return false;
-  if (!(refDate instanceof Date) || Number.isNaN(refDate.getTime())) return false;
-  return date.getMonth() === refDate.getMonth() && date.getFullYear() === refDate.getFullYear();
 }
 
 function updateFinanceiroSummary() {
@@ -3047,19 +2675,19 @@ function populateEquipes() {
   members.forEach((member) => {
     const idSafe = String(member.id || '').replace(/'/g, '&#39;');
     const isInactive = String(member.status || '').toLowerCase() === 'inativo';
-    grid.innerHTML += `<div class="team-card" onclick="openEquipeDetail('${idSafe}')">
+    grid.innerHTML += `<div class="team-card" tabindex="0" role="button" onclick="openEquipeDetail('${idSafe}')">
       <div class="team-card-header">
-        <div class="avatar" style="background:${member.bg};width:44px;height:44px;font-size:14px">${member.initials}</div>
+        <div class="avatar" style="background:${member.bg};width:44px;height:44px;font-size:14px">${escapeHtml(member.initials)}</div>
         <div class="team-card-info">
-          <div class="team-card-name">${member.name}</div>
-          <div class="team-card-role">${member.role} · ${getEquipeAreaLabel(member.area)}</div>
+          <div class="team-card-name">${escapeHtml(member.name)}</div>
+          <div class="team-card-role">${escapeHtml(member.role)} · ${escapeHtml(getEquipeAreaLabel(member.area))}</div>
         </div>
         ${statusBadge(member.status)}
       </div>
       <div class="team-card-body">
         <div class="team-meta-row"><span>Diária</span><span>${member.diaria}</span></div>
         <div class="team-meta-row"><span>Acesso</span><span>${getPermissaoPerfilByEquipeId(member.id)}</span></div>
-        <div class="team-meta-row"><span>Obra atual</span><span style="color:var(--petrol-light)">${member.obra}</span></div>
+        <div class="team-meta-row"><span>Obra atual</span><span style="color:var(--petrol-light)">${escapeHtml(member.obra)}</span></div>
       </div>
       <div style="display:flex;gap:6px">
         <button class="btn btn-ghost btn-xs" style="flex:1" onclick="event.stopPropagation();openEditarMembroEquipe('${idSafe}')"><i class="ti ti-edit"></i>Editar</button>
@@ -3188,7 +2816,7 @@ async function toggleMembroEquipeStatus(memberId) {
     equipeData[idx].status = nextStatus;
     equipesLastSyncSource = 'local';
   } else {
-    showToast(`Erro ao alterar status do membro: ${result?.error?.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao alterar status do membro: ${friendlyErrorMessage(result?.error, 'falha desconhecida')}`, 'error');
     return;
   }
 
@@ -3218,21 +2846,21 @@ async function salvarMembroEquipe() {
   const obra = String(document.getElementById('eq-obra')?.value || '').trim() || '—';
 
   if (!nome) {
-    showToast('Informe o nome do membro.', 'warning');
+    showFieldError('eq-nome', 'Informe o nome do membro.');
     return;
   }
 
   if (!role) {
-    showToast('Selecione a função do membro.', 'warning');
+    showFieldError('eq-funcao', 'Selecione a função do membro.');
     return;
   }
 
   if (!diaria) {
-    showToast('Informe a diária do membro.', 'warning');
+    showFieldError('eq-diaria', 'Informe a diária do membro.');
     return;
   }
   if (acesso === 'sim' && !email) {
-    showToast('Informe um e-mail para enviar o convite de acesso.', 'warning');
+    showFieldError('eq-email', 'Informe um e-mail para enviar o convite de acesso.');
     return;
   }
 
@@ -3250,7 +2878,7 @@ async function salvarMembroEquipe() {
 
   const dbResult = await upsertEquipeSupabase(member, editId);
   if (!dbResult.ok && !dbResult.fallback) {
-    showToast(`Erro ao salvar membro no banco: ${dbResult?.error?.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao salvar membro no banco: ${friendlyErrorMessage(dbResult?.error, 'falha desconhecida')}`, 'error');
     return;
   }
 
@@ -3308,7 +2936,7 @@ async function salvarMembroEquipe() {
       } catch (error) {
         accountAccessUpdated = false;
         console.error('Falha ao enviar ou atualizar o convite do membro.', error);
-        showToast(`Membro salvo, mas o acesso nao foi confirmado: ${error?.message || 'erro desconhecido'}`, 'error');
+        showToast(`Membro salvo, mas o acesso não foi confirmado: ${friendlyErrorMessage(error, 'erro desconhecido')}`, 'error');
       }
     }
   } else if (existingAcesso) {
@@ -3327,7 +2955,7 @@ async function salvarMembroEquipe() {
       } catch (error) {
         accountAccessUpdated = false;
         console.error('Falha ao revogar o acesso do membro.', error);
-        showToast(`Membro atualizado, mas o acesso nao foi revogado: ${error?.message || 'erro desconhecido'}`, 'error');
+        showToast(`Membro atualizado, mas o acesso não foi revogado: ${friendlyErrorMessage(error, 'erro desconhecido')}`, 'error');
       }
     }
   }
@@ -3544,19 +3172,12 @@ function populateEstoqueMaterialOptions() {
 
   (Array.isArray(estoqueData) ? estoqueData : []).forEach((item) => {
     const code = String(item.code || '').replace(/"/g, '&quot;');
-    options.push(`<option value="${code}">${item.code} · ${item.name}</option>`);
+    options.push(`<option value="${code}">${escapeHtml(item.code)} · ${escapeHtml(item.name)}</option>`);
   });
 
   select.innerHTML = options.join('');
   if (currentValue && (Array.isArray(estoqueData) ? estoqueData : []).some((item) => String(item.code || '') === currentValue)) {
     select.value = currentValue;
-  }
-}
-
-function toggleEstoqueCreator() {
-  if (!requireModulePermission('estoque', 'create', 'cadastrar itens de estoque')) return;
-  if (typeof openModal === 'function') {
-    openModal('modal-novo-item-estoque');
   }
 }
 
@@ -3590,8 +3211,8 @@ function renderEstoqueDraftList() {
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px">
         <div>
-          <div style="font-size:12px;font-weight:700">${item.code} · ${item.name}</div>
-          <div style="font-size:11px;color:var(--text-muted)">${item.cat} · Qtd ${item.qtd} · Min ${item.min} · ${item.custo}</div>
+          <div style="font-size:12px;font-weight:700">${escapeHtml(item.code)} · ${escapeHtml(item.name)}</div>
+          <div style="font-size:11px;color:var(--text-muted)">${escapeHtml(item.cat)} · Qtd ${item.qtd} · Min ${item.min} · ${item.custo}</div>
         </div>
         <div style="display:flex;gap:4px;flex-shrink:0">
           <button class="btn btn-ghost btn-xs" onclick="editarItemDraftEstoque('${idSafe}')"><i class="ti ti-edit"></i></button>
@@ -3878,7 +3499,7 @@ async function syncEstoqueFromSupabaseByEvents(options = {}) {
     estoqueLastSyncSource = 'local';
     estoqueSyncError = String(error?.message || error || 'erro desconhecido');
     if (!silent) {
-      showToast(`Falha ao sincronizar estoque por eventos: ${error?.message || 'erro desconhecido'}`, 'warning');
+      showToast(`Falha ao sincronizar estoque por eventos: ${friendlyErrorMessage(error, 'erro desconhecido')}`, 'warning');
     }
     return false;
   }
@@ -3886,7 +3507,7 @@ async function syncEstoqueFromSupabaseByEvents(options = {}) {
 
 async function excluirItemEstoqueNoSupabase(code) {
   if (!requireModulePermission('estoque', 'delete', 'excluir itens de estoque')) {
-    return { ok: false, fallback: false, error: new Error('Permissao de exclusao de estoque obrigatoria.') };
+    return { ok: false, fallback: false, error: new Error('Você não tem permissão para excluir itens de estoque.') };
   }
   if (!window.db?.from) return { ok: false, fallback: true, error: null };
 
@@ -3964,15 +3585,15 @@ function salvarNovoItemEstoque() {
   const custo = parseEstoqueNumber(document.getElementById('est-item-custo')?.value || 0);
 
   if (!name) {
-    showToast('Informe o nome do material.', 'warning');
+    showFieldError('est-item-nome', 'Informe o nome do material.');
     return;
   }
   if (!cat) {
-    showToast('Selecione a categoria do item.', 'warning');
+    showFieldError('est-item-categoria', 'Selecione a categoria do item.');
     return;
   }
   if (custo <= 0) {
-    showToast('Informe um custo unitário válido.', 'warning');
+    showFieldError('est-item-custo', 'Informe um custo unitário válido.');
     return;
   }
 
@@ -4048,7 +3669,7 @@ async function cadastrarItensEstoqueLote() {
     });
 
     if (!movResult.ok && !movResult.fallback) {
-      showToast(`Erro ao registrar movimento de estoque: ${movResult?.error?.message || 'falha desconhecida'}`, 'error');
+      showToast(`Erro ao registrar movimento de estoque: ${friendlyErrorMessage(movResult?.error, 'falha desconhecida')}`, 'error');
       return;
     }
 
@@ -4109,15 +3730,15 @@ async function salvarEdicaoItemEstoque() {
     return;
   }
   if (!name) {
-    showToast('Informe o nome do material.', 'warning');
+    showFieldError('est-edit-nome', 'Informe o nome do material.');
     return;
   }
   if (!cat) {
-    showToast('Selecione a categoria do item.', 'warning');
+    showFieldError('est-edit-categoria', 'Selecione a categoria do item.');
     return;
   }
   if (custo <= 0) {
-    showToast('Informe um custo unitário válido.', 'warning');
+    showFieldError('est-edit-custo', 'Informe um custo unitário válido.');
     return;
   }
 
@@ -4156,14 +3777,14 @@ async function salvarEdicaoItemEstoque() {
     });
 
     if (!movResult.ok && !movResult.fallback) {
-      showToast(`Erro ao registrar movimento de ajuste: ${movResult?.error?.message || 'falha desconhecida'}`, 'error');
+      showToast(`Erro ao registrar movimento de ajuste: ${friendlyErrorMessage(movResult?.error, 'falha desconhecida')}`, 'error');
       return;
     }
     movimentoFallback = movResult.fallback;
   } else {
     const upsertResult = await upsertEstoqueItemInSupabase(updated);
     if (!upsertResult.ok && !upsertResult.fallback) {
-      showToast(`Erro ao atualizar item no banco: ${upsertResult?.error?.message || 'falha desconhecida'}`, 'error');
+      showToast(`Erro ao atualizar item no banco: ${friendlyErrorMessage(upsertResult?.error, 'falha desconhecida')}`, 'error');
       return;
     }
     movimentoFallback = upsertResult.fallback;
@@ -4198,9 +3819,19 @@ async function excluirItemEstoqueEditando() {
   }
 
   const current = normalizeEstoqueItem(estoqueData[idx], idx);
+  const qtdAtual = parseEstoqueNumber(current.qtd);
+  const confirmed = await confirmAction({
+    title: 'Excluir material',
+    message: qtdAtual > 0
+      ? `"${current.name || code}" será excluído e as ${qtdAtual.toLocaleString('pt-BR')} unidade(s) em estoque serão registradas como perda. Essa ação não pode ser desfeita.`
+      : `"${current.name || code}" será excluído. Essa ação não pode ser desfeita.`,
+    confirmLabel: 'Excluir material'
+  });
+  if (!confirmed) return;
+
   let movimentoFallback = false;
 
-  if (parseEstoqueNumber(current.qtd) > 0) {
+  if (qtdAtual > 0) {
     const movResult = await registrarMovimentoEstoqueNoSupabase({
       item: current,
       tipo: 'perda',
@@ -4211,7 +3842,7 @@ async function excluirItemEstoqueEditando() {
     });
 
     if (!movResult.ok && !movResult.fallback) {
-      showToast(`Erro ao registrar movimento de exclusão: ${movResult?.error?.message || 'falha desconhecida'}`, 'error');
+      showToast(`Erro ao registrar movimento de exclusão: ${friendlyErrorMessage(movResult?.error, 'falha desconhecida')}`, 'error');
       return;
     }
 
@@ -4220,7 +3851,7 @@ async function excluirItemEstoqueEditando() {
 
   const dbDelete = await excluirItemEstoqueNoSupabase(code);
   if (!dbDelete.ok && !dbDelete.fallback) {
-    showToast(`Erro ao excluir item no banco: ${dbDelete?.error?.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao excluir item no banco: ${friendlyErrorMessage(dbDelete?.error, 'falha desconhecida')}`, 'error');
     return;
   }
   if (dbDelete.fallback) movimentoFallback = true;
@@ -4260,11 +3891,11 @@ async function registrarEntradaEstoque() {
   const fornecedor = String(document.getElementById('est-entrada-forn')?.value || '').trim();
 
   if (!code) {
-    showToast('Selecione o item para registrar a entrada.', 'warning');
+    showFieldError('est-entrada-item', 'Selecione o item para registrar a entrada.');
     return;
   }
   if (!qtdEntrada || qtdEntrada <= 0) {
-    showToast('Informe uma quantidade válida para entrada.', 'warning');
+    showFieldError('est-entrada-qtd', 'Informe uma quantidade válida para entrada.');
     return;
   }
 
@@ -4299,7 +3930,7 @@ async function registrarEntradaEstoque() {
   });
 
   if (!movResult.ok && !movResult.fallback) {
-    showToast(`Erro ao registrar entrada no banco: ${movResult?.error?.message || 'falha desconhecida'}`, 'error');
+    showToast(`Erro ao registrar entrada no banco: ${friendlyErrorMessage(movResult?.error, 'falha desconhecida')}`, 'error');
     return;
   }
 
@@ -4324,7 +3955,7 @@ function populateEstoque() {
   tbody.innerHTML = '';
   const itens = getFilteredEstoque();
   if (itens.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center">Nenhum item encontrado com os filtros atuais.</td></tr>';
+    tbody.innerHTML = emptyStateRow(9, { hasData: estoqueData.length > 0, emptyText: 'Nenhum material cadastrado no estoque ainda.', createLabel: 'Cadastrar material', createAction: "openModal('modal-novo-item-estoque')", clearAction: 'clearEstoqueFilters()' });
     updateEstoqueSummary();
     updateDashboardOperationalStats();
     return;
@@ -4336,15 +3967,15 @@ function populateEstoque() {
     const codeSafe = String(item.code || '').replace(/'/g, '&#39;');
 
     tbody.innerHTML += `<tr>
-      <td class="mono">${item.code}</td>
-      <td><div class="bold">${item.name}</div></td>
-      <td><span class="badge badge-neutral">${item.cat}</span></td>
+      <td class="mono">${escapeHtml(item.code)}</td>
+      <td><div class="bold">${escapeHtml(item.name)}</div></td>
+      <td><span class="badge badge-neutral">${escapeHtml(item.cat)}</span></td>
       <td><span style="font-weight:600;color:${item.cor}">${item.qtd}</span></td>
       <td class="muted">${item.min}</td>
       <td><div class="stock-level"><div class="stock-bar"><div class="stock-fill" style="width:${Math.min(100, percentage)}%;background:${item.cor}"></div></div><span style="font-size:11px;color:${item.cor}">${percentage}%</span></div></td>
       <td class="muted">${item.custo}</td>
-      <td class="muted">${item.forn}</td>
-      <td><div style="display:flex;gap:4px">${lowStock ? `<button class="btn btn-danger btn-xs" onclick="showToast('Pedido enviado ao fornecedor!','success')"><i class="ti ti-shopping-cart"></i>Pedir</button>` : ''}<button class="btn btn-ghost btn-xs" onclick="openModal('modal-nova-entrada');setTimeout(()=>{const el=document.getElementById('est-entrada-item');if(el)el.value='${codeSafe}';},40)"><i class="ti ti-plus"></i></button><button class="btn btn-ghost btn-xs" onclick="openEditarItemEstoque('${codeSafe}')"><i class="ti ti-edit"></i></button></div></td>
+      <td class="muted">${escapeHtml(item.forn)}</td>
+      <td><div style="display:flex;gap:4px"><button class="btn btn-ghost btn-xs" onclick="openModal('modal-nova-entrada');setTimeout(()=>{const el=document.getElementById('est-entrada-item');if(el)el.value='${codeSafe}';},40)"><i class="ti ti-plus"></i></button><button class="btn btn-ghost btn-xs" onclick="openEditarItemEstoque('${codeSafe}')"><i class="ti ti-edit"></i></button></div></td>
     </tr>`;
   });
 
@@ -4366,10 +3997,6 @@ function formatCurrencyCompactBR(value) {
   if (num < 1000) return `R$${Math.round(num)}`;
   if (num < 1000000) return `R$${(num / 1000).toFixed(0)}k`;
   return `R$${(num / 1000000).toFixed(1).replace('.', ',')}M`;
-}
-
-function isFinanceQuitadoStatus(status) {
-  return ReisFlowMetrics.getPaymentState({ status }) === 'quitado';
 }
 
 function getWorkMetrics(obrasList = []) {
@@ -4512,7 +4139,7 @@ function updateDashboardDeadlineAlert() {
 
   const obrasList = delayed
     .slice(0, 3)
-    .map((obra) => obra?.code || obra?.name || 'Sem codigo')
+    .map((obra) => obra?.code || obra?.name || 'Sem código')
     .join(', ');
 
   const extra = delayed.length > 3 ? ` e mais ${delayed.length - 3}` : '';
@@ -4610,13 +4237,6 @@ function applyDashboardMetrics() {
 
 function updateDashboardOperationalStats() {
   applyDashboardMetrics();
-}
-
-function openPendingClientBudgets() {
-  const statusFilter = document.getElementById('orc-filter-status');
-  if (statusFilter) statusFilter.value = 'cliente_pendente';
-  if (typeof navigate === 'function') navigate('orcamentos', null);
-  if (typeof applyOrcamentosFilters === 'function') applyOrcamentosFilters();
 }
 
 function buildDashChart() {
@@ -5026,10 +4646,6 @@ function getFinanceAmount(item) {
   return parseCurrencyValue(item?.valor ?? 0);
 }
 
-function getFinanceStatus(item) {
-  return String(item?.status || '').toLowerCase();
-}
-
 function getFlowPeriodConfig(period) {
   const today = ReisFlowMetrics.todayInTimeZone();
   const [year, month, day] = today.split('-').map(Number);
@@ -5129,7 +4745,7 @@ function drawFluxo() {
 
   if (flowTitle) flowTitle.textContent = `Fluxo de Caixa - ${cfg.label}`;
   if (flowMeta) {
-    flowMeta.textContent = `Entradas ${formatCurrencyValue(totalEntradas)} | Saidas ${formatCurrencyValue(totalSaidas)} | Saldo ${formatCurrencyValue(saldoFinal)}`;
+    flowMeta.textContent = `Entradas ${formatCurrencyValue(totalEntradas)} | Saídas ${formatCurrencyValue(totalSaidas)} | Saldo ${formatCurrencyValue(saldoFinal)}`;
   }
 
   const width = 660;
@@ -5162,7 +4778,7 @@ function drawFluxo() {
     const entradaH = Math.max(0, centerY - entradaY);
     const saidaH = Math.max(0, saidaY - centerY);
     const label = point.label;
-    const detail = `${label} | Entradas: ${formatCurrencyValue(point.entradas)} | Saidas: ${formatCurrencyValue(point.saidas)} | Saldo: ${formatCurrencyValue(point.saldo)}`;
+    const detail = `${label} | Entradas: ${formatCurrencyValue(point.entradas)} | Saídas: ${formatCurrencyValue(point.saidas)} | Saldo: ${formatCurrencyValue(point.saldo)}`;
 
     return `
       <g>
@@ -5201,7 +4817,9 @@ function toggleSidebar() {
   const icon = document.getElementById('sb-icon');
   if (window.innerWidth <= 900) {
     sidebar.classList.toggle('mobile-open');
-    document.body.classList.toggle('sidebar-open', sidebar.classList.contains('mobile-open'));
+    const isOpen = sidebar.classList.contains('mobile-open');
+    document.body.classList.toggle('sidebar-open', isOpen);
+    document.getElementById('topbar-menu-btn')?.setAttribute('aria-expanded', String(isOpen));
     return;
   }
 
@@ -5215,6 +4833,7 @@ function closeSidebar() {
 
   sidebar.classList.remove('mobile-open');
   document.body.classList.remove('sidebar-open');
+  document.getElementById('topbar-menu-btn')?.setAttribute('aria-expanded', 'false');
 }
 
 function syncSidebarMode() {
@@ -5264,11 +4883,11 @@ async function carregarObrasNoSelectFinanceiro() {
     try {
       const { data, error } = await db.rpc('app_finance_work_options');
       if (error) throw error;
-      if (!Array.isArray(data)) throw new Error('O servidor retornou uma lista de obras invalida.');
+      if (!Array.isArray(data)) throw new Error('O servidor retornou uma lista de obras inválida.');
       options = data.map((row) => ({ id: row.id, code: row.codigo, name: row.nome }));
     } catch (error) {
       console.error('Falha ao carregar os vinculos de obras do lancamento financeiro.', error);
-      showToast(`Nao foi possivel carregar as obras: ${error?.message || 'erro desconhecido'}`, 'error');
+      showToast(`Não foi possível carregar as obras: ${friendlyErrorMessage(error, 'erro desconhecido')}`, 'error');
       return;
     }
   }
@@ -5476,7 +5095,7 @@ function applyLancamentoStatusButtonStyle(button, status) {
 }
 
 async function alternarStatusLancamentoFinanceiro() {
-  if (!requireModulePermission('financeiro', 'edit', 'alterar lancamentos financeiros')) return;
+  if (!requireModulePermission('financeiro', 'edit', 'alterar lançamentos financeiros')) return;
   const editRef = String(document.getElementById('fin-edit-ref')?.value || '').trim();
   const tipo = String(document.getElementById('fin-tipo')?.value || 'receber').toLowerCase();
   const currentStatus = String(document.getElementById('fin-status-current')?.value || '').toLowerCase();
@@ -5546,9 +5165,146 @@ function openModal(id) {
   const baseZ = 1000;
   const nextZ = baseZ + window._modalStack.length * 20;
   overlay.style.zIndex = String(nextZ);
+  overlay._returnFocus = document.activeElement;
   overlay.classList.add('open');
   window._modalStack.push(id);
+  focusFirstModalField(overlay);
 }
+
+function focusFirstModalField(overlay) {
+  // No celular, focar um campo abre o teclado e cobre o modal; só foca no desktop.
+  if (!overlay || window.innerWidth <= 900) return;
+  const field = overlay.querySelector('.modal input:not([type="hidden"]):not([disabled]), .modal select:not([disabled]), .modal textarea:not([disabled])');
+  if (field) setTimeout(() => field.focus(), 0);
+}
+
+function getTopOpenModalId() {
+  const stack = Array.isArray(window._modalStack) ? window._modalStack : [];
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (document.getElementById(stack[i])?.classList.contains('open')) return stack[i];
+  }
+  return document.getElementById('modal-notifications')?.classList.contains('open') ? 'modal-notifications' : null;
+}
+
+function modalHasFormFields(overlay) {
+  return Boolean(overlay?.querySelector('.modal input:not([type="hidden"]):not([disabled]), .modal textarea, .modal select'));
+}
+
+function enhanceModalAccessibility() {
+  document.querySelectorAll('.modal-overlay > .modal').forEach((modal, index) => {
+    if (!modal.hasAttribute('role')) modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    const title = modal.querySelector('.modal-title');
+    if (title && !modal.hasAttribute('aria-labelledby') && !modal.hasAttribute('aria-label')) {
+      if (!title.id) title.id = `modal-title-${index}`;
+      modal.setAttribute('aria-labelledby', title.id);
+    }
+  });
+  document.querySelectorAll('.modal-close').forEach((button) => {
+    if (!button.hasAttribute('aria-label')) button.setAttribute('aria-label', 'Fechar');
+    if (!button.hasAttribute('title')) button.setAttribute('title', 'Fechar');
+  });
+}
+
+// Elementos clicáveis que não são <button> (menu lateral, cards) passam a ser
+// focáveis pelo Tab e acionáveis com Enter/Espaço.
+const KEYBOARD_CLICKABLE_SELECTOR = '.nav-item, .kanban-card, .team-card';
+
+function enhanceKeyboardNavigation() {
+  document.querySelectorAll('.nav-item').forEach((item) => {
+    if (!item.hasAttribute('tabindex')) item.setAttribute('tabindex', '0');
+    if (!item.hasAttribute('role')) item.setAttribute('role', 'link');
+    if (item.classList.contains('active')) item.setAttribute('aria-current', 'page');
+  });
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const target = event.target;
+  if (!target?.matches?.(KEYBOARD_CLICKABLE_SELECTOR)) return;
+  event.preventDefault();
+  target.click();
+});
+
+// No celular as tabelas de listagem viram cards (ver .responsive-table no CSS).
+// Cada célula recebe o título da sua coluna em data-label, refeito a cada render.
+const RESPONSIVE_TABLE_BODY_IDS = ['obras-tbody', 'orc-tbody', 'cli-tbody', 'fin-rec-tbody', 'fin-pag-tbody', 'estoque-tbody', 'fornecedores-tbody'];
+
+function labelResponsiveTableCells(tbody) {
+  const headers = Array.from(tbody.closest('table')?.querySelectorAll('thead th') || []).map((th) => th.textContent.trim());
+  tbody.querySelectorAll(':scope > tr').forEach((row) => {
+    Array.from(row.children).forEach((cell, index) => {
+      if (cell.hasAttribute('colspan')) return;
+      const label = headers[index] || '';
+      if (label) cell.setAttribute('data-label', label);
+    });
+  });
+}
+
+function enhanceResponsiveTables() {
+  if (typeof MutationObserver !== 'function') return;
+  RESPONSIVE_TABLE_BODY_IDS.forEach((id) => {
+    const tbody = document.getElementById(id);
+    const table = tbody?.closest('table');
+    if (!tbody || !table || table.classList.contains('responsive-table')) return;
+    table.classList.add('responsive-table');
+    labelResponsiveTableCells(tbody);
+    new MutationObserver(() => labelResponsiveTableCells(tbody)).observe(tbody, { childList: true });
+  });
+}
+
+// Confirmação reutilizável para ações destrutivas. Resolve true/false.
+function confirmAction({ title = 'Confirmar ação', message = '', confirmLabel = 'Confirmar', danger = true } = {}) {
+  const overlay = document.getElementById('modal-confirm-action');
+  if (!overlay) return Promise.resolve(window.confirm(message || title));
+
+  if (typeof window._confirmActionCancel === 'function') window._confirmActionCancel();
+
+  const titleEl = document.getElementById('confirm-action-title');
+  const messageEl = document.getElementById('confirm-action-message');
+  const confirmBtn = document.getElementById('confirm-action-ok');
+  const cancelBtn = document.getElementById('confirm-action-cancel');
+  if (titleEl) titleEl.textContent = title;
+  if (messageEl) messageEl.textContent = message;
+  if (confirmBtn) {
+    confirmBtn.textContent = confirmLabel;
+    confirmBtn.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
+  }
+
+  const returnFocus = document.activeElement;
+  overlay.style.zIndex = '3000';
+  overlay.classList.add('open');
+  setTimeout(() => cancelBtn?.focus(), 0);
+
+  return new Promise((resolve) => {
+    const finish = (result) => {
+      overlay.classList.remove('open');
+      overlay.style.zIndex = '';
+      if (confirmBtn) confirmBtn.onclick = null;
+      if (cancelBtn) cancelBtn.onclick = null;
+      overlay.onclick = null;
+      window._confirmActionCancel = null;
+      if (returnFocus && typeof returnFocus.focus === 'function') returnFocus.focus();
+      resolve(result);
+    };
+    if (confirmBtn) confirmBtn.onclick = () => finish(true);
+    if (cancelBtn) cancelBtn.onclick = () => finish(false);
+    overlay.onclick = (event) => { if (event.target === overlay) finish(false); };
+    window._confirmActionCancel = () => finish(false);
+  });
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (document.getElementById('modal-confirm-action')?.classList.contains('open')) {
+    window._confirmActionCancel?.();
+    return;
+  }
+  const topId = getTopOpenModalId();
+  // O modal de preferências do dashboard trata o próprio Esc.
+  if (!topId || topId === 'modal-dashboard-preferences') return;
+  closeModal(topId);
+});
 
 function closeModal(id) {
   const overlay = document.getElementById(id);
@@ -5557,6 +5313,10 @@ function closeModal(id) {
     overlay.style.zIndex = '';
   }
   window._modalStack = Array.isArray(window._modalStack) ? window._modalStack.filter((item) => item !== id) : [];
+  overlay?.querySelectorAll('.is-invalid').forEach((field) => clearFieldError(field));
+  const returnFocus = overlay?._returnFocus;
+  if (overlay) overlay._returnFocus = null;
+  if (returnFocus && document.contains(returnFocus) && typeof returnFocus.focus === 'function') returnFocus.focus();
   if (id === 'modal-novo-cliente' && typeof resetClienteModalMode === 'function') {
     resetClienteModalMode();
   }
@@ -5566,6 +5326,71 @@ function closeModal(id) {
   if (id === 'modal-novo-fornecedor') {
     resetNovoFornecedorModal();
   }
+}
+
+// Traduz erros técnicos (rede, Postgres/Supabase) para linguagem de usuário.
+// Mensagens que já são nossas (em português) passam sem alteração.
+const FRIENDLY_ERROR_RULES = [
+  { test: /failed to fetch|networkerror|load failed|network request failed/i, message: 'sem conexão com o servidor. Verifique sua internet e tente novamente' },
+  { test: /jwt expired|invalid jwt|refresh token|session (?:expired|missing)|PGRST301/i, message: 'sua sessão expirou. Entre novamente para continuar' },
+  { test: /row-level security|permission denied|not authorized|unauthorized|^42501$/i, message: 'você não tem permissão para esta ação' },
+  { test: /duplicate key|already exists|^23505$/i, message: 'já existe um registro com esses dados' },
+  { test: /violates foreign key|^23503$/i, message: 'este registro está vinculado a outros dados' },
+  { test: /violates not-null|null value in column|^23502$/i, message: 'há campos obrigatórios sem preenchimento' },
+  { test: /violates check constraint|invalid input syntax|^23514$|^22P02$/i, message: 'algum dado informado está em formato inválido' },
+  { test: /timeout|timed out|^57014$/i, message: 'o servidor demorou para responder. Tente novamente' }
+];
+
+function friendlyErrorMessage(error, fallback = 'erro desconhecido') {
+  const message = typeof error === 'string' ? error : String(error?.message || '').trim();
+  const code = String(error?.code || '').trim();
+  const rule = FRIENDLY_ERROR_RULES.find(({ test }) => (code && test.test(code)) || (message && test.test(message)));
+  if (rule) return rule.message;
+  if (!message || message === '{}' || message === '[object Object]') return fallback;
+  return message;
+}
+
+// Erro de validação no próprio campo: borda vermelha, mensagem abaixo, foco no
+// campo e limpeza automática quando o usuário corrige. Mantém o toast como aviso.
+function clearFieldError(field) {
+  if (!field) return;
+  field.classList.remove('is-invalid');
+  field.removeAttribute('aria-invalid');
+  const messageId = field.getAttribute('data-error-id');
+  if (messageId) {
+    document.getElementById(messageId)?.remove();
+    const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== messageId);
+    if (describedBy.length) field.setAttribute('aria-describedby', describedBy.join(' '));
+    else field.removeAttribute('aria-describedby');
+    field.removeAttribute('data-error-id');
+  }
+}
+
+function showFieldError(fieldId, message) {
+  showToast(message, 'warning');
+  const field = document.getElementById(fieldId);
+  if (!field) return;
+
+  clearFieldError(field);
+  const messageId = `${fieldId}-error`;
+  const messageEl = document.createElement('div');
+  messageEl.id = messageId;
+  messageEl.className = 'field-error-message';
+  messageEl.textContent = message;
+  // Campos com ícone ficam dentro de um wrapper; a mensagem vai depois dele.
+  const anchor = field.closest('.form-input-icon, .inline-client-search') || field;
+  anchor.insertAdjacentElement('afterend', messageEl);
+
+  field.classList.add('is-invalid');
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('data-error-id', messageId);
+  const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+  field.setAttribute('aria-describedby', [...describedBy, messageId].join(' '));
+
+  const clear = () => clearFieldError(field);
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  if (typeof field.focus === 'function') field.focus();
 }
 
 function showToast(message, type = 'success') {
@@ -5582,18 +5407,31 @@ function showToast(message, type = 'success') {
   toast.className = `toast toast-${type}`;
   icon.className = `ti ${icons[type] || 'ti-check'}`;
   messageEl.textContent = message;
+  // Erros interrompem o leitor de tela; demais avisos são anunciados sem interromper.
+  toast.setAttribute?.('role', type === 'error' ? 'alert' : 'status');
+  toast.setAttribute?.('aria-live', type === 'error' ? 'assertive' : 'polite');
 
-  if (window._toastTimeout) clearTimeout(window._toastTimeout);
-  window._toastTimeout = setTimeout(() => {
-    toast.classList.add('hidden');
-  }, 3500);
+  // Erros e avisos ficam mais tempo; mensagens longas ganham tempo extra de leitura.
+  const baseDuration = { success: 3500, info: 4000, warning: 5000, error: 7000 }[type] || 4000;
+  const extraForLength = Math.max(0, String(message || '').length - 60) * 40;
+  window._toastDuration = Math.min(12000, baseDuration + extraForLength);
+  scheduleToastHide();
+
+  if (!toast._hoverBound && typeof toast.addEventListener === 'function') {
+    toast._hoverBound = true;
+    toast.addEventListener('mouseenter', () => clearTimeout(window._toastTimeout));
+    toast.addEventListener('mouseleave', () => scheduleToastHide());
+  }
 }
 
-function toggleCheck(element) {
-  element.classList.toggle('done');
-  if (typeof refreshObraProgressFromChecklist === 'function') {
-    refreshObraProgressFromChecklist();
-  }
+function scheduleToastHide() {
+  if (window._toastTimeout) clearTimeout(window._toastTimeout);
+  window._toastTimeout = setTimeout(hideToast, window._toastDuration || 4000);
+}
+
+function hideToast() {
+  if (window._toastTimeout) clearTimeout(window._toastTimeout);
+  document.getElementById('toast')?.classList.add('hidden');
 }
 
 function openQuickCreate() {
@@ -5801,8 +5639,8 @@ function renderNotificationPanel() {
       <div class="notification-item-body">
         <div class="notification-item-top">
           <div>
-            <div class="notification-item-title">${notification.title}</div>
-            <div class="notification-item-desc">${notification.desc}</div>
+            <div class="notification-item-title">${escapeHtml(notification.title)}</div>
+            <div class="notification-item-desc">${escapeHtml(notification.desc)}</div>
           </div>
           <span class="badge ${notification.severity === 'danger' ? 'badge-danger' : 'badge-warning'}"><span class="badge-dot"></span>${notification.actionLabel}</span>
         </div>
@@ -6092,13 +5930,13 @@ async function handlePermissionRefreshFailure(error) {
   }
   clearAuthScopedState();
   goToLogin();
-  showToast('Nao foi possivel confirmar suas permissoes. A sessao foi encerrada por seguranca.', 'error');
+  showToast('Não foi possível confirmar suas permissões. A sessão foi encerrada por segurança.', 'error');
 }
 
 async function goToApp(nome, cargo = 'operador') {
   if (!window._reisActiveAuthScope) {
     goToLogin();
-    showToast('Sessao sem escopo de organizacao. O acesso foi bloqueado.', 'error');
+    showToast('Sua conta não está vinculada a uma empresa. O acesso foi bloqueado.', 'error');
     return;
   }
 
@@ -6125,7 +5963,7 @@ async function goToApp(nome, cargo = 'operador') {
   if (typeof applyRolePermissions === 'function') applyRolePermissions();
   const initialView = Object.keys(PERMISSION_VIEW_MODULES).find((view) => canAccessView(view));
   if (!initialView) {
-    await handlePermissionRefreshFailure(new Error('A conta nao possui uma tela autorizada.'));
+    await handlePermissionRefreshFailure(new Error('Sua conta não tem acesso a nenhuma tela do sistema.'));
     return;
   }
   navigate(initialView, null);
@@ -6184,10 +6022,18 @@ function goToLogin() {
 
 window.addEventListener('DOMContentLoaded', async () => {
   document.querySelectorAll('.modal-overlay').forEach((overlay) => {
+    // Preferências do dashboard e confirmação têm tratamento próprio de clique no fundo.
+    if (overlay.id === 'modal-dashboard-preferences' || overlay.id === 'modal-confirm-action') return;
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay) overlay.classList.remove('open');
+      if (event.target !== overlay) return;
+      // Clique acidental fora de um formulário não deve descartar o que foi digitado (use Cancelar, X ou Esc).
+      if (modalHasFormFields(overlay)) return;
+      closeModal(overlay.id);
     });
   });
+  enhanceModalAccessibility();
+  enhanceKeyboardNavigation();
+  enhanceResponsiveTables();
 
   if (typeof applyRolePermissions === 'function') applyRolePermissions();
   refreshNotificationBadge();

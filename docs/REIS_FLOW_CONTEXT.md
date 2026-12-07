@@ -53,7 +53,7 @@ Arquivos principais:
 - assets/js/theme.js: controle de tema
 - assets/js/app-part1.js: navegacao, permissoes, obras, clientes, orcamentos
 - assets/js/app-part2.js: financeiro, equipes, estoque, fornecedores, KPIs operacionais
-- assets/js/auth.js: fluxos de login/cadastro/reset/OAuth
+- assets/js/auth.js: fluxos de login/cadastro/reset
 - assets/js/crud.js: operacoes CRUD com Supabase e validacoes
 - assets/js/protection.js: bloqueios de interface
 - supabase/schema.sql: estrutura de banco
@@ -66,7 +66,7 @@ Arquivos principais:
 Login e autenticacao:
 - autenticacao real com Supabase
 - recuperacao de senha funcional
-- suporte a OAuth
+- login social (OAuth) removido; contas entram por cadastro ou convite da empresa
 
 Dashboard:
 - parte dos cards ainda estatica

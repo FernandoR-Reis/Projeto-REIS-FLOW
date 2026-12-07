@@ -114,7 +114,7 @@ const LOGIN_LOADER_MODULES = [
 ];
 
 const LOGIN_LOADER_PROGRESS = [
-  'Sincronizando informacoes',
+  'Sincronizando informações',
   'Validando dados',
   'Finalizando carregamento'
 ];
@@ -394,14 +394,6 @@ function isLocalHost() {
   return ['localhost', '127.0.0.1'].includes(window.location.hostname);
 }
 
-function isProductionEnvironment() {
-  return !isLocalHost();
-}
-
-function getAppEnvironment() {
-  return isLocalHost() ? 'local' : 'production';
-}
-
 function setLocalAdminSession(active) {
   if (active) {
     sessionStorage.setItem('reisflow_admin_local', '1');
@@ -420,7 +412,7 @@ function canUseLocalDebugMode() {
 
 async function abrirComPerfil(user) {
   if (!user?.id) {
-    showToast('A sessao autenticada nao identificou o usuario.', 'error');
+    showToast('Não foi possível identificar sua conta. Entre novamente.', 'error');
     clearAuthScopedState();
     goToLogin();
     return;
@@ -429,7 +421,7 @@ async function abrirComPerfil(user) {
   try {
     const { data: empresaId, error: provisionError } = await db.rpc('provision_current_user_tenant');
     if (provisionError) throw provisionError;
-    if (!empresaId) throw new Error('A conta ainda nao possui uma organizacao verificada.');
+    if (!empresaId) throw new Error('A conta ainda não possui uma empresa verificada.');
 
     const [{ data: perfil, error: profileError }, { data: cargoData, error: roleError }] = await Promise.all([
       db.from('profiles').select('nome').eq('id', user.id).maybeSingle(),
@@ -437,8 +429,8 @@ async function abrirComPerfil(user) {
     ]);
     if (profileError) throw profileError;
     if (roleError) throw roleError;
-    if (!perfil) throw new Error('O perfil autenticado nao foi provisionado.');
-    if (!cargoData) throw new Error('O papel do usuario nao possui uma membership ativa.');
+    if (!perfil) throw new Error('Seu perfil de acesso ainda não foi configurado.');
+    if (!cargoData) throw new Error('Seu perfil de acesso não está ativo nesta empresa.');
 
     const cargo = typeof normalizeRole === 'function'
       ? normalizeRole(cargoData)
@@ -465,7 +457,7 @@ async function abrirComPerfil(user) {
     clearAuthScopedState();
     await db.auth.signOut();
     goToLogin();
-    showToast('A conta nao possui uma organizacao validada. O acesso foi bloqueado; contate o suporte.', 'error');
+    showToast('A conta não possui uma empresa validada. O acesso foi bloqueado; contate o suporte.', 'error');
   }
 }
 
@@ -484,8 +476,16 @@ function isEmailNotConfirmedError(error) {
     || message.includes('not confirmed');
 }
 
+const AUTH_NETWORK_ERROR_MESSAGE = 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente em instantes.';
+
+function isNetworkAuthError(error) {
+  const message = String(error?.message || error || '');
+  return error?.name === 'AuthRetryableFetchError' || /failed to fetch|networkerror|load failed|network request failed/i.test(message);
+}
+
 function getAuthErrorMessage(error, fallbackMessage) {
   if (!error) return fallbackMessage;
+  if (isNetworkAuthError(error)) return AUTH_NETWORK_ERROR_MESSAGE;
 
   const message = typeof error.message === 'string'
     ? error.message.trim()
@@ -508,7 +508,7 @@ async function resendConfirmationEmail() {
   const btn = document.getElementById('btn-resend-confirmation');
 
   if (!email) {
-    showToast('Informe seu e-mail de login para reenviar a confirmacao.', 'warning');
+    showToast('Informe seu e-mail de login para reenviar a confirmação.', 'warning');
     return;
   }
 
@@ -528,15 +528,15 @@ async function resendConfirmationEmail() {
 
   if (btn) {
     btn.disabled = false;
-    btn.textContent = 'Reenviar confirmacao de e-mail';
+    btn.textContent = 'Reenviar confirmação de e-mail';
   }
 
   if (error) {
-    showToast(getAuthErrorMessage(error, 'Nao foi possivel reenviar a confirmacao. Tente novamente em alguns minutos.'), 'error');
+    showToast(getAuthErrorMessage(error, 'Não foi possível reenviar a confirmação. Tente novamente em alguns minutos.'), 'error');
     return;
   }
 
-  showToast('E-mail de confirmacao reenviado! Verifique sua caixa de entrada.', 'success');
+  showToast('E-mail de confirmação reenviado! Verifique sua caixa de entrada.', 'success');
 }
 
 // LOGIN — chamado quando o usuário clica em "Acessar o sistema"
@@ -554,7 +554,7 @@ async function loginUser() {
     const { error: signOutError } = await db.auth.signOut();
     if (signOutError) {
       console.error('Falha ao encerrar a sessao Supabase antes do modo local.', signOutError);
-      showToast('Nao foi possivel isolar a sessao local da sessao Supabase.', 'error');
+      showToast('Não foi possível encerrar a sessão anterior. Feche esta aba e tente novamente.', 'error');
       return;
     }
     clearAuthScopedState();
@@ -573,7 +573,12 @@ async function loginUser() {
     const errorMessage = String(error.message || '').toLowerCase();
 
     if (isEmailNotConfirmedError(error)) {
-      showToast('Seu e-mail ainda nao foi confirmado. Verifique sua caixa de entrada.', 'warning');
+      showToast('Seu e-mail ainda não foi confirmado. Verifique sua caixa de entrada.', 'warning');
+      return;
+    }
+
+    if (isNetworkAuthError(error)) {
+      showToast(AUTH_NETWORK_ERROR_MESSAGE, 'error');
       return;
     }
 
@@ -605,7 +610,7 @@ async function registerUser() {
 
   const phoneDigits = telefone.replace(/\D/g, '');
   if (phoneDigits.length < 10 || phoneDigits.length > 11) {
-    showToast('Informe um telefone valido com DDD.', 'warning');
+    showToast('Informe um telefone válido com DDD.', 'warning');
     return;
   }
 
@@ -652,7 +657,7 @@ async function registerUser() {
   }
 
   if (!data?.user?.id) {
-    showToast('Cadastro enviado, mas o Supabase nao retornou o usuario. Tente novamente.', 'warning');
+    showToast('Não conseguimos concluir seu cadastro. Tente novamente.', 'warning');
     return;
   }
 
@@ -711,7 +716,7 @@ async function updatePasswordUser() {
   }
 
   if (senha !== confirmar) {
-    showToast('As senhas nao conferem.', 'warning');
+    showToast('As senhas não conferem.', 'warning');
     return;
   }
 
@@ -731,11 +736,11 @@ async function updatePasswordUser() {
       || rawMessage.includes('expired');
 
     if (missingSession) {
-      showToast('Link de recuperacao invalido ou expirado. Solicite um novo e-mail de recuperacao.', 'warning');
+      showToast('Link de recuperação inválido ou expirado. Solicite um novo e-mail de recuperação.', 'warning');
       return;
     }
 
-    showToast(getAuthErrorMessage(error, 'Nao foi possivel redefinir a senha.'), 'error');
+    showToast(getAuthErrorMessage(error, 'Não foi possível redefinir a senha.'), 'error');
     return;
   }
 
@@ -757,7 +762,7 @@ async function logoutUser() {
   const { error } = await db.auth.signOut();
   if (error) {
     console.error('Falha ao encerrar a sessao no Supabase.', error);
-    showToast('A sessao local foi limpa, mas o encerramento remoto falhou. Feche esta aba e tente novamente.', 'error');
+    showToast('A sessão local foi limpa, mas o encerramento remoto falhou. Feche esta aba e tente novamente.', 'error');
   }
   goToLogin();
 }
